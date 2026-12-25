@@ -1,0 +1,166 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Attack Replay Theatre: project structure</title>
+<style>
+@page{size:A4;margin:16mm 16mm 18mm}
+body{font:10.5pt/1.45 "Segoe UI",system-ui,sans-serif;color:#17212f;margin:0 auto;max-width:180mm}
+h1{font-size:24pt;line-height:1.15;margin:0 0 4pt}h2{font-size:15pt;margin:20pt 0 6pt;break-after:avoid}h3{font-size:11pt;margin:12pt 0 4pt;break-after:avoid}
+p{margin:0 0 7pt}.sub{color:#566273}
+table{border-collapse:collapse;width:100%;margin:4pt 0 10pt;font-size:9.3pt}th,td{text-align:left;vertical-align:top;padding:4pt 6pt;border-bottom:1px solid #d5dbe3}th{border-bottom:1.5px solid #17212f}tr,table{break-inside:avoid}thead{display:table-header-group}
+pre{font:8.8pt/1.45 Consolas,"DejaVu Sans Mono",monospace;background:#f3f5f8;padding:9pt 11pt;margin:4pt 0 10pt;border-radius:4px;break-inside:avoid}
+svg{width:100%;height:auto;display:block;break-inside:avoid;margin:4pt 0 6pt}figure{margin:0;break-inside:avoid}figcaption{color:#566273;font-size:9.3pt;margin-bottom:8pt}
+img{width:100%;border:1px solid #d5dbe3}
+svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-weight:650}svg .m{fill:#566273;font-size:11.5px}
+.box{fill:#fff;stroke:#17212f;stroke-width:1.5}.store{fill:#f3f5f8;stroke:#17212f;stroke-width:1.5}.ln{stroke:#17212f;stroke-width:1.5;fill:none;marker-end:url(#a)}.tb{stroke:#d03b3b;stroke-width:1.5;stroke-dasharray:6 5;fill:none}.r{fill:#b02a2a!important}
+</style></head><body>
+<h1>Attack Replay Theatre</h1>
+<p class="sub">Network Intrusion Detection and Prevention Simulator. Project structure, Information Security PBL, Option 2.</p>
+
+<h2>1. The project in short</h2>
+<p><b>Problem.</b> A small campus network needs to notice hostile connection patterns early, stop them, and be able to prove later what happened.</p>
+<p><b>Solution.</b> A web application that runs on one computer. It plays simulated traffic through detection rules and a simulated firewall, and shows it on a live map. It never sends, captures or scans real traffic.</p>
+<p><b>What makes it different</b></p>
+<table><tbody>
+<tr><td><b>Attacks can be watched</b></td><td>Connections move across a map and are stopped at the firewall.</td></tr>
+<tr><td><b>Every alert explains itself</b></td><td>It shows the exact connections, the count, and the limit that was reached.</td></tr>
+<tr><td><b>Before and after</b></td><td>The same attack can be played with blocking off and on.</td></tr>
+<tr><td><b>It shows its own mistakes</b></td><td>One traffic set is built to defeat the default rules. The evaluation reports the missed attack and the false alarm.</td></tr>
+<tr><td><b>The log proves its integrity</b></td><td>A button alters a copy of the log, and the check finds the changed line.</td></tr>
+</tbody></table>
+<figure><img src="screenshots/live-repeated-attempts.png" alt="Live replay screen"><figcaption>The live replay. Three attackers are blocked, and the panel on the right explains the latest decision.</figcaption></figure>
+
+<h2>2. System architecture</h2>
+<figure><svg viewBox="0 0 760 388" role="img" aria-label="Architecture diagram">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#17212f"/></marker></defs>
+<rect class="box" x="10" y="20" width="150" height="64" rx="5"/><text class="b" x="22" y="46">Browser dashboard</text><text class="m" x="22" y="66">admin or analyst</text>
+<path class="tb" d="M192 6V382"/><text class="r" x="200" y="16">Trust boundary 1: browser to server</text>
+<rect class="box" x="226" y="28" width="230" height="56" rx="5"/><text class="b" x="238" y="51">Web server and access control</text><text class="m" x="238" y="70">server.py, auth.py</text>
+<path class="ln" d="M160 52H224"/>
+<rect class="box" x="10" y="150" width="150" height="56" rx="5"/><text class="b" x="22" y="173">CSV file</text><text class="m" x="22" y="192">untrusted input</text>
+<rect class="box" x="226" y="150" width="140" height="56" rx="5"/><text class="b" x="238" y="173">Input validation</text><text class="m" x="238" y="192">importer.py</text>
+<path class="ln" d="M160 178H224"/>
+<rect class="box" x="226" y="240" width="140" height="56" rx="5"/><text class="b" x="238" y="263">Traffic generator</text><text class="m" x="238" y="282">traffic.py</text>
+<rect class="box" x="408" y="194" width="120" height="56" rx="5"/><text class="b" x="420" y="217">Replay</text><text class="m" x="420" y="236">replay.py</text>
+<path class="ln" d="M366 178H387V212H406"/><path class="ln" d="M366 268H387V232H406"/><path class="ln" d="M432 84V192"/><text class="m" x="440" y="126">controls and results</text>
+<rect x="566" y="100" width="184" height="206" rx="5" fill="none" stroke="#8a96a6"/><text class="b" x="578" y="121">Pipeline</text>
+<rect class="box" x="580" y="134" width="156" height="50" rx="5"/><text class="b" x="592" y="156">Simulated firewall</text><text class="m" x="592" y="173">firewall.py</text>
+<rect class="box" x="580" y="240" width="156" height="50" rx="5"/><text class="b" x="592" y="262">Detection rules</text><text class="m" x="592" y="279">detector.py</text>
+<path class="ln" d="M528 212H547V160H578"/><path class="ln" d="M630 184V238"/><path class="ln" d="M690 240V186"/><text class="m" x="636" y="207">let in</text><text class="m" x="696" y="223">block</text>
+<path class="tb" d="M200 326H752"/><text class="r" x="208" y="319">Trust boundary 2: program to stored files</text>
+<rect class="store" x="226" y="340" width="150" height="36"/><text x="238" y="363">Accounts (hashes)</text>
+<rect class="store" x="396" y="340" width="150" height="36"/><text x="408" y="363">Rule settings</text>
+<rect class="store" x="566" y="340" width="184" height="36"/><text x="578" y="363">Sealed security log</text>
+</svg><figcaption>Everything runs in one Python program on 127.0.0.1. It uses only the Python standard library.</figcaption></figure>
+
+<h2>3. Data flow</h2>
+<figure><svg viewBox="0 0 760 236" role="img" aria-label="Data flow diagram">
+<rect class="box" x="6" y="30" width="112" height="60"/><text class="b" x="16" y="56">Traffic</text><text class="m" x="16" y="74">file or generator</text>
+<rect class="box" x="158" y="30" width="112" height="60" rx="28"/><text class="b" x="178" y="56">1 Validate</text><text class="m" x="178" y="74">or refuse</text>
+<rect class="box" x="310" y="30" width="124" height="60" rx="28"/><text class="b" x="330" y="56">2 Firewall</text><text class="m" x="330" y="74">blocked source?</text>
+<rect class="box" x="474" y="30" width="124" height="60" rx="28"/><text class="b" x="496" y="56">3 Detect</text><text class="m" x="496" y="74">count in window</text>
+<rect class="box" x="638" y="30" width="116" height="60" rx="28"/><text class="b" x="656" y="56">4 Alert</text><text class="m" x="656" y="74">with evidence</text>
+<path class="ln" d="M118 60H156"/><path class="ln" d="M270 60H308"/><path class="ln" d="M434 60H472"/><path class="ln" d="M598 60H636"/>
+<path class="ln" d="M696 30V12H372V28"/><text class="m" x="500" y="9">5 block or shield</text>
+<rect class="store" x="310" y="170" width="288" height="42"/><text class="b" x="322" y="196">Security log</text><text class="m" x="404" y="196">alerts, blocks, sign-ins, changes</text>
+<rect class="box" x="638" y="170" width="116" height="42"/><text class="b" x="650" y="196">Dashboard</text>
+<path class="ln" d="M214 90V191H308"/><text class="m" x="222" y="132">import result</text>
+<path class="ln" d="M372 90V168"/><text class="m" x="380" y="132">stopped count</text>
+<path class="ln" d="M666 90V130H560V168"/><path class="ln" d="M720 90V168"/>
+</svg><figcaption>A connection record is judged only after the attempt has ended, so the attempt that triggers an alert has already passed. The block applies from the next one.</figcaption></figure>
+
+<h2>4. Detection rules</h2>
+<table><thead><tr><th>Rule</th><th>Counts</th><th>Default limit</th><th>Response</th></tr></thead><tbody>
+<tr><td>Port scan</td><td>different ports, one source to one machine</td><td>10 in 10 s</td><td>block source 120 s</td></tr>
+<tr><td>Repeated connection attempts</td><td>failed attempts on one service</td><td>6 in 30 s</td><td>block source 120 s</td></tr>
+<tr><td>Host sweep</td><td>different machines, same port</td><td>6 in 20 s</td><td>block source 120 s</td></tr>
+<tr><td>Slow scan</td><td>different ports, long window</td><td>12 in 600 s</td><td>block source 900 s</td></tr>
+<tr><td>Connection flood</td><td>half-open connections to one service, any source</td><td>80 in 5 s</td><td>shield the service 60 s</td></tr>
+</tbody></table>
+<p>Each repeat offence doubles the block time. A flood uses forged addresses, so blocking them one by one is useless. The shield lets in only sources that connected to that service before.</p>
+
+<h2>5. Threat model</h2>
+<h3>Assets</h3>
+<table><tbody>
+<tr><td><b>A1</b></td><td>Exam database: confidential marks</td><td><b>A4</b></td><td>Detection rules and block list</td></tr>
+<tr><td><b>A2</b></td><td>Student portal: must stay available</td><td><b>A5</b></td><td>Security log: evidence of what happened</td></tr>
+<tr><td><b>A3</b></td><td>File and mail servers: internal documents</td><td><b>A6</b></td><td>Operator accounts</td></tr>
+</tbody></table>
+<h3>Users</h3><p>The admin manages rules, blocks and the log. The analyst plays traffic and investigates. The attackers are an outsider, an infected campus PC, and an analyst who oversteps.</p>
+<h3>Threats, vulnerabilities and controls</h3>
+<table><thead><tr><th>Threat</th><th>Vulnerability</th><th>Impact</th><th>Control</th><th>Tests</th></tr></thead><tbody>
+<tr><td>T1 Port scan (A1, A2)</td><td>Reachable ports reveal services</td><td>Attacker finds an entry point</td><td>Scan rules, block</td><td>A1, A4, B2</td></tr>
+<tr><td>T2 Repeated login attempts (A1)</td><td>Remote login accepts endless guesses</td><td>Stolen marks</td><td>Attempt rule, block</td><td>A2, B1, B3</td></tr>
+<tr><td>T3 Spread from an infected PC (A3)</td><td>Internal traffic is trusted</td><td>More machines infected</td><td>Sweep rule covers internal sources</td><td>A3, N4</td></tr>
+<tr><td>T4 Connection flood (A2)</td><td>Limited connection slots</td><td>Portal unavailable</td><td>Flood rule, service shield</td><td>A5, A6</td></tr>
+<tr><td>T5 Log is altered to hide an attack (A5)</td><td>A log is an ordinary file</td><td>No reliable evidence</td><td>Chained HMAC, signed end marker</td><td>L2, L3, L4</td></tr>
+<tr><td>T6 Misuse of the tool (A4, A6)</td><td>Weak sign-in, too many rights</td><td>Defences switched off</td><td>Password hashing, lockout, roles</td><td>S1, S2, W1, W2</td></tr>
+<tr><td>T7 Malicious import file</td><td>Untrusted input</td><td>Crash, script injection</td><td>Strict validation, size limits</td><td>I2, I3, I4</td></tr>
+</tbody></table>
+
+<h2>6. Security mechanisms and why they were chosen</h2>
+<p>The professor asks for at least three. The prototype has seven.</p>
+<table><thead><tr><th>Mechanism</th><th>How</th><th>Why</th></tr></thead><tbody>
+<tr><td>IDS rules</td><td>Sliding time windows</td><td>Every decision can be explained, unlike a trained model</td></tr>
+<tr><td>Simulated firewall</td><td>Timed block, growing with each offence, plus shield</td><td>A permanent block would punish mistakes for ever</td></tr>
+<tr><td>Password hashing</td><td>PBKDF2-SHA256, 600,000 rounds, own salt per account</td><td>A stolen file does not reveal passwords, and guessing is slow</td></tr>
+<tr><td>Rate limiting</td><td>60 s lockout after 5 wrong passwords</td><td>Stops guessing against the tool itself</td></tr>
+<tr><td>Authorization</td><td>Two roles, checked on the server for every request</td><td>Least privilege: investigating does not need the right to change defences</td></tr>
+<tr><td>Secure logging</td><td>HMAC-SHA256 chain, secrets removed</td><td>Any changed, removed or moved line is found</td></tr>
+<tr><td>Input validation</td><td>Allowed values only, lab addresses only</td><td>Bad data is refused before it reaches the rules</td></tr>
+</tbody></table>
+<p>The web page is also protected against forged requests, script injection and access from other computers.</p>
+
+<h2>7. Files and folders</h2>
+<pre>NIDPS-Simulator/
+  START.bat              double-click to run
+  RUN_TESTS.bat          double-click to test
+  run.py                 starts the server, opens the browser
+  README.md              how to start, demo script
+  config/rules.json      default limits
+  nidps/
+    models.py            connection record, field validation
+    traffic.py           imaginary campus, 8 traffic sets
+    importer.py          CSV import and export
+    rules.py             rule descriptions and settings
+    detector.py          the five detection rules
+    firewall.py          block list and service shield
+    pipeline.py          one record in, one decision out
+    replay.py            plays traffic, creates alerts
+    evaluation.py        compares alerts with the truth
+    auth.py              accounts, lockout, sessions, roles
+    audit.py             sealed security log
+    server.py            local web server
+  web/                   dashboard: index.html, app.css, app.js, map.js
+  data/samples/          example CSV files
+  data/private/          created on first run: accounts, log, key
+  tests/                 43 automated tests
+  docs/                  this document, test results, screenshots</pre>
+<p>Never hand in or share <code>data/private/</code>. Delete it before you zip the project.</p>
+
+<h2>8. Test results and evaluation</h2>
+<p>All 43 automated tests pass: normal use, attacks, exact limits, and failures. Each has an expected and an actual result in <code>TEST_RESULTS.md</code>.</p>
+<table><thead><tr><th>Measure, default rules, all 8 traffic sets</th><th>Result</th></tr></thead><tbody>
+<tr><td>Attacks caught</td><td>9 of 10</td></tr>
+<tr><td>Harmless sources wrongly flagged</td><td>1 of 76</td></tr>
+<tr><td>Attack connections let through, blocking off and on</td><td>2,060 and 241</td></tr>
+<tr><td>Normal connections stopped by mistake or as a side effect</td><td>29 of 2,784</td></tr></tbody></table>
+<h3>Limitations</h3>
+<p>The traffic was written for this project, so these results show that the rules behave as designed. They do not predict accuracy on a real network. A scan with one port every 58 seconds escapes. A user who fails eight times is blocked. During a flood, genuine first-time visitors are turned away. A person who can read the files in <code>data/private/</code> could also read the log key. The connection to the browser is not encrypted, because it never leaves the computer. This is a teaching prototype, not a product.</p>
+<h3>Ethics</h3>
+<p>Only made-up machines and addresses reserved for private use or documentation appear. The program contains no code that scans or captures traffic, or sends any to another machine.</p>
+
+<h2>9. Professor's requirements</h2>
+<table><thead><tr><th>Requirement</th><th>Where it is met</th><th>Status</th></tr></thead><tbody>
+<tr><td>Import or capture traffic metadata</td><td>CSV import, 8 generated sets</td><td>Done</td></tr>
+<tr><td>Detect at least two patterns</td><td>Five rules</td><td>Done</td></tr>
+<tr><td>Alerts with time, source, destination, reason</td><td>Alert panel, CSV export, log</td><td>Done</td></tr>
+<tr><td>Simulated firewall response</td><td>Block and shield</td><td>Done</td></tr>
+<tr><td>Dashboard, normal versus suspicious evaluation</td><td>Live replay and Evaluation pages</td><td>Done</td></tr>
+<tr><td>3 assets, 3 threats, vulnerabilities</td><td>Section 5: 6 assets, 7 threats</td><td>Done</td></tr>
+<tr><td>3 security mechanisms, justified</td><td>Section 6: 7 mechanisms</td><td>Done</td></tr>
+<tr><td>Logging without secrets</td><td>Tests L5 and W8</td><td>Done</td></tr>
+<tr><td>Normal, attack and boundary tests</td><td>43 tests</td><td>Done</td></tr>
+<tr><td>Architecture and data-flow diagrams</td><td>Sections 2 and 3</td><td>Done</td></tr>
+<tr><td>One option only</td><td>Option 2. Sign-in only protects the tool.</td><td>Done</td></tr>
+<tr><td>Project report in Word or PDF</td><td>Can be built from this document</td><td>To do</td></tr>
+<tr><td>Presentation and live demonstration</td><td>Demo script is in README.md</td><td>To do</td></tr>
+</tbody></table>
+</body></html>

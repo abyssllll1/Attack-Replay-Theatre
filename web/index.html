@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attack Replay Theatre</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top" id="top" hidden>
+  <div class="brand">Attack Replay Theatre</div>
+  <nav id="tabs" aria-label="Sections">
+    <a href="#live">Live replay</a>
+    <a href="#evaluation">Evaluation</a>
+    <a href="#rules">Rules</a>
+    <a href="#log">Security log</a>
+  </nav>
+  <div class="who"><span id="who"></span><button id="logout" class="quiet">Sign out</button></div>
+</header>
+
+<main>
+  <section id="page-setup" class="gate" hidden>
+    <form id="setup-form" class="card">
+      <h1>Create two accounts</h1>
+      <p>There are no default passwords. The admin can change the defences. The analyst can only investigate.
+        Use made-up passwords of at least 10 characters, not your real ones.</p>
+      <div class="pair">
+        <fieldset><legend>Admin</legend>
+          <label>Username <input name="admin_name" value="admin" autocomplete="off" required></label>
+          <label>Password <input name="admin_password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
+        </fieldset>
+        <fieldset><legend>Analyst</legend>
+          <label>Username <input name="analyst_name" value="analyst" autocomplete="off" required></label>
+          <label>Password <input name="analyst_password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
+        </fieldset>
+      </div>
+      <p class="error" role="alert"></p>
+      <button class="main">Create accounts</button>
+    </form>
+  </section>
+
+  <section id="page-login" class="gate" hidden>
+    <form id="login-form" class="card narrow">
+      <h1>Attack Replay Theatre</h1>
+      <p>Network intrusion detection and prevention simulator</p>
+      <label>Username <input name="name" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="error" role="alert"></p>
+      <button class="main">Sign in</button>
+    </form>
+  </section>
+
+  <section id="page-live" hidden>
+    <div class="controls">
+      <label>Traffic <select id="scenario"></select></label>
+      <div class="segment" role="radiogroup" aria-label="Response mode">
+        <label><input type="radio" name="mode" value="ids"><span>Detect only</span></label>
+        <label><input type="radio" name="mode" value="ips" checked><span>Detect and block</span></label>
+      </div>
+      <label>Speed <select id="speed"></select></label>
+      <button id="play" class="main">Play</button>
+      <button id="pause" disabled>Pause</button>
+      <button id="stop" disabled>Stop</button>
+      <span class="grow"></span>
+      <button id="import">Import CSV</button>
+      <input id="file" type="file" accept=".csv,text/csv" hidden>
+      <a class="button" href="/api/alerts.csv">Export alerts</a>
+    </div>
+    <p id="watch" class="watch"></p>
+    <div class="stage">
+      <div class="panel map-panel">
+        <div class="numbers">
+          <div><b id="n-seen">0</b><span>connections</span></div>
+          <div><b id="n-alerts">0</b><span>alerts</span></div>
+          <div><b id="n-blocked">0</b><span>blocked</span></div>
+          <div id="through-box"><b id="n-through">0</b><span>attack connections let through</span></div>
+          <div class="clock"><b id="clock">--:--:--</b><span id="status">Ready</span></div>
+        </div>
+        <canvas id="map" role="img" aria-label="Live map: traffic moves from sources on the left, through the firewall in the middle, to campus servers on the right"></canvas>
+        <div class="legend">
+          <span><i class="dot ok"></i>Completed</span>
+          <span><i class="dot bad"></i>Failed attempt</span>
+          <span><i class="cross">✕</i>Stopped at the firewall</span>
+        </div>
+        <canvas id="timeline" role="img" aria-label="Traffic over time with alert markers"></canvas>
+      </div>
+      <aside class="side">
+        <div class="panel" id="blocks-panel" hidden><h2>Blocked now</h2><ul id="blocks"></ul></div>
+        <div class="panel detail" id="detail"></div>
+        <div class="panel grow-panel"><h2>Alerts</h2><ol id="alerts"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="page-evaluation" hidden>
+    <div class="head"><h1>Does it work?</h1><p>All eight traffic sets are run through the current rules and compared with
+      the known truth. One attacker counts once, and so does one harmless source.</p></div>
+    <div id="eval-numbers" class="tiles"></div>
+    <div class="panel"><div class="scroll"><table id="eval-table"></table></div></div>
+    <div class="panel tune">
+      <div class="tune-head"><h2>What if the limit were different?</h2>
+        <label>Rule <select id="tune-rule"></select></label></div>
+      <p id="tune-note"></p>
+      <div id="tune-charts"></div>
+    </div>
+    <p class="note">These results come from traffic written for this project. They show that the rules behave as
+      designed. They do not predict accuracy on a real network.</p>
+  </section>
+
+  <section id="page-rules" hidden>
+    <div class="head"><h1>Detection rules</h1><p id="rules-note"></p></div>
+    <form id="rules-form"></form>
+  </section>
+
+  <section id="page-log" hidden>
+    <div class="head"><h1>Security log</h1><p>Every line is sealed with a code that depends on the line before it.
+      Changing, deleting or moving a line breaks the seal.</p></div>
+    <div id="log-body"></div>
+  </section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

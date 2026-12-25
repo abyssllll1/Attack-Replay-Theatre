@@ -1,0 +1,217 @@
+"""Generates the simulated campus traffic, both normal and hostile.
+
+Every scenario uses a fixed random seed, so a demo or test gives the same
+result on every run. Records are created in memory; nothing is transmitted.
+"""
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Callable
+
+from .models import (AUTH_FAIL, HALF_OPEN, NORMAL, OK, REJECTED, Flow)
+
+START = datetime(2026, 1, 15, 9, 0, tzinfo=timezone.utc).timestamp()
+
+# The imaginary campus. zone "server" = asset, zone "pc" = internal client.
+HOSTS = {
+    "10.10.0.10": {"name": "Student portal", "zone": "server", "ports": [80, 443]},
+    "10.10.0.20": {"name": "Exam database", "zone": "server", "ports": [22, 5432]},
+    "10.10.0.30": {"name": "Mail server", "zone": "server", "ports": [25, 443, 993]},
+    "10.10.0.40": {"name": "File server", "zone": "server", "ports": [22, 445]},
+    "10.10.0.53": {"name": "DNS server", "zone": "server", "ports": [53]},
+    "10.10.0.60": {"name": "Health monitor", "zone": "server", "ports": [443]},
+    "10.10.1.11": {"name": "Lab PC 1", "zone": "pc", "ports": []},
+    "10.10.1.12": {"name": "Lab PC 2", "zone": "pc", "ports": []},
+    "10.10.1.13": {"name": "Staff PC", "zone": "pc", "ports": []},
+    "10.10.1.14": {"name": "Library PC", "zone": "pc", "ports": []},
+}
+PORTAL, DATABASE, MAIL, FILES, DNS, MONITOR = list(HOSTS)[:6]
+PCS = [ip for ip, h in HOSTS.items() if h["zone"] == "pc"]
+HOME_USERS = ["198.51.100.21", "198.51.100.34", "198.51.100.57", "198.51.100.80"]
+ATTACKER_A, ATTACKER_B, ATTACKER_C = "203.0.113.66", "203.0.113.99", "203.0.113.150"
+
+SCAN_PORTS = [21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 443, 445, 993,
+              1433, 1521, 3306, 3389, 5432, 5900, 6379, 8080, 8443, 9200, 27017]
+
+
+class Builder:
+    def __init__(self, seed: int):
+        self.rng = random.Random(seed)
+        self.flows: list[Flow] = []
+
+    def add(self, t, src, dst, port, outcome=OK, label=NORMAL, proto="TCP", size=None):
+        if size is None:
+            size = self.rng.randint(400, 60000) if outcome == OK else self.rng.randint(40, 400)
+        self.flows.append(Flow(round(START + t, 3), src, dst, port, proto, outcome, size, label))
+
+    # ---- normal behaviour -------------------------------------------------
+    def background(self, duration: float, rate: float = 2.5):
+        """Ordinary campus use, including the small mistakes real users make."""
+        rng, t = self.rng, 0.0
+        while True:
+            t += rng.expovariate(rate)
+            if t >= duration:
+                break
+            pick = rng.random()
+            if pick < 0.36:
+                self.add(t, rng.choice(HOME_USERS), PORTAL, 443)
+            elif pick < 0.62:
+                self.add(t, rng.choice(PCS), PORTAL, 443)
+            elif pick < 0.78:
+                self.add(t, rng.choice(PCS), DNS, 53, proto="UDP", size=rng.randint(60, 300))
+            elif pick < 0.88:
+                self.add(t, rng.choice(PCS), MAIL, 993)
+            elif pick < 0.96:
+                self.add(t, rng.choice(PCS), FILES, 445)
+            else:
+                self.add(t, PORTAL, DATABASE, 5432)
+        # One user mistypes a password twice, then gets in.
+        user = rng.choice(PCS)
+        at = duration * 0.4
+        for i, result in enumerate((AUTH_FAIL, AUTH_FAIL, OK)):
+            self.add(at + i * 5, user, FILES, 445, result)
+
+    def health_checks(self, duration: float):
+        """The monitor contacts every machine each minute: harmless, but it
+        looks exactly like a host sweep. That is why it is on the trusted list."""
+        t = 12.0
+        while t < duration:
+            for i, ip in enumerate(ip for ip in HOSTS if ip != MONITOR):
+                self.add(t + i * 0.4, MONITOR, ip, 9100, size=300)
+            t += 60
+
+    def mistyped_password(self, t, src, tries, gap=3.0):
+        for i in range(tries):
+            self.add(t + i * gap, src, FILES, 445, AUTH_FAIL)
+        self.add(t + tries * gap, src, FILES, 445, OK)
+
+    # ---- simulated attacks ------------------------------------------------
+    def port_scan(self, t, src, dst, ports=None, gap=0.35, label="port_scan"):
+        ports = list(ports or SCAN_PORTS)
+        self.rng.shuffle(ports)
+        for i, port in enumerate(ports):
+            is_open = port in HOSTS.get(dst, {}).get("ports", [])
+            self.add(t + i * gap, src, dst, port, OK if is_open else REJECTED, label)
+
+    def repeated_attempts(self, t, src, dst, port, tries=40, gap=0.8):
+        for i in range(tries):
+            self.add(t + i * gap + self.rng.uniform(0, 0.2), src, dst, port,
+                     AUTH_FAIL, "repeated_attempts")
+
+    def host_sweep(self, t, src, port=445, gap=0.6, rounds=2):
+        for r in range(rounds):
+            for i, ip in enumerate(HOSTS):
+                self.add(t + (r * len(HOSTS) + i) * gap, src, ip, port,
+                         OK if port in HOSTS[ip]["ports"] else REJECTED, "host_sweep")
+
+    def syn_flood(self, t, dst, port, count=900, seconds=18.0):
+        """Many forged sources, so blocking one address at a time cannot work."""
+        for i in range(count):
+            src = f"192.0.2.{self.rng.randint(1, 254)}"
+            self.add(t + seconds * i / count, src, dst, port, HALF_OPEN, "syn_flood", size=60)
+
+
+def _normal(b: Builder):
+    b.background(120)
+    b.health_checks(120)
+
+
+def _port_scan(b: Builder):
+    b.background(75)
+    b.port_scan(20, ATTACKER_A, DATABASE)
+    b.port_scan(32, ATTACKER_A, PORTAL)
+
+
+def _repeated(b: Builder):
+    b.background(90)
+    b.repeated_attempts(20, ATTACKER_B, DATABASE, 22, tries=60)
+
+
+def _sweep(b: Builder):
+    b.background(75)
+    b.health_checks(75)
+    b.host_sweep(25, "10.10.1.12")      # an infected lab PC, inside the campus
+
+
+def _slow(b: Builder):
+    b.background(900, rate=0.5)
+    b.port_scan(60, ATTACKER_C, DATABASE, gap=32, label="slow_scan")
+
+
+def _flood(b: Builder):
+    b.background(75, rate=4)
+    b.syn_flood(25, PORTAL, 443)
+    # A genuine first-time visitor during the flood. The shield turns them
+    # away: a known cost of this response, and visible in the evaluation.
+    for t in (34, 41):
+        b.add(t, "198.51.100.99", PORTAL, 443)
+
+
+def _story(b: Builder):
+    b.background(170)
+    b.health_checks(170)
+    b.host_sweep(20, ATTACKER_A, port=22, rounds=1)
+    b.port_scan(45, ATTACKER_B, DATABASE)
+    b.repeated_attempts(75, ATTACKER_C, DATABASE, 22, tries=45)
+    b.syn_flood(130, PORTAL, 443)
+
+
+def _hard(b: Builder):
+    b.background(1500, rate=0.4)
+    # One new port every 58 s: at most 11 fit in the 10 minute window.
+    b.port_scan(30, ATTACKER_C, DATABASE, gap=58, label="slow_scan")
+    b.mistyped_password(300, "10.10.1.13", tries=5)    # just under the limit
+    b.mistyped_password(700, "10.10.1.14", tries=8)    # forgetful, not hostile
+
+
+@dataclass(frozen=True)
+class Scenario:
+    title: str
+    watch: str
+    seed: int
+    speed: int
+    build: Callable[[Builder], None]
+
+
+SCENARIOS = {
+    "normal": Scenario(
+        "Normal campus day",
+        "Students browse, send mail and open files. One mistypes a password twice. "
+        "Nothing should be blocked.", 11, 5, _normal),
+    "port_scan": Scenario(
+        "Port scan",
+        "An outsider tries one door after another on the exam database, then on the portal.",
+        12, 2, _port_scan),
+    "repeated_attempts": Scenario(
+        "Repeated connection attempts",
+        "An outsider keeps guessing the remote login of the exam database.", 13, 2, _repeated),
+    "host_sweep": Scenario(
+        "Host sweep from inside",
+        "An infected lab PC looks for file sharing on every machine. The health monitor "
+        "does something similar, but is trusted.", 14, 2, _sweep),
+    "slow_scan": Scenario(
+        "Slow, quiet scan",
+        "The attacker waits 32 seconds between ports to stay under the fast scan rule.",
+        15, 20, _slow),
+    "syn_flood": Scenario(
+        "Connection flood",
+        "Hundreds of forged addresses half-open connections to the portal. Blocking them "
+        "one by one is useless, so the service is shielded instead.", 16, 2, _flood),
+    "full_story": Scenario(
+        "Full attack story",
+        "Four attackers in sequence: sweep, port scan, password guessing, then a flood.",
+        17, 4, _story),
+    "hard_cases": Scenario(
+        "Hard cases",
+        "Built to defeat the default rules: a scan slow enough to escape, and a forgetful "
+        "user who looks like an attacker.", 18, 40, _hard),
+}
+
+
+def generate(name: str) -> list[Flow]:
+    scenario = SCENARIOS[name]
+    builder = Builder(scenario.seed)
+    scenario.build(builder)
+    return sorted(builder.flows, key=lambda f: f.ts)

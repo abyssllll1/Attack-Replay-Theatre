@@ -1,0 +1,9 @@
+{
+  "port_scan": {"enabled": true, "threshold": 10, "window": 10, "block": 120},
+  "repeated_attempts": {"enabled": true, "threshold": 6, "window": 30, "block": 120},
+  "host_sweep": {"enabled": true, "threshold": 6, "window": 20, "block": 120},
+  "slow_scan": {"enabled": true, "threshold": 12, "window": 600, "block": 900},
+  "syn_flood": {"enabled": true, "threshold": 80, "window": 5, "block": 60},
+  "trusted": ["10.10.0.60"],
+  "never_block": ["10.10.0.53"]
+}

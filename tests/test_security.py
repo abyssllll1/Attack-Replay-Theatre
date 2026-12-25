@@ -1,0 +1,272 @@
+import http.client
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from base import Case, ROOT
+from nidps import auth as auth_module
+from nidps.audit import AuditLog
+from nidps.auth import Auth, AuthError, Locked
+from nidps.importer import parse_csv, to_csv
+from nidps.models import ValidationError
+from nidps.server import make_server, serve_in_background
+from nidps.traffic import generate
+
+ADMIN_PW, ANALYST_PW = "Test-Only-Pass-1", "Test-Only-Pass-2"
+HEAD = "timestamp,src_ip,dst_ip,dst_port,protocol,outcome,bytes\n"
+GOOD = "2026-01-15T09:00:00Z,203.0.113.5,10.10.0.20,22,TCP,OK,100\n"
+
+
+class Import(Case):
+    def refused(self, text):
+        try:
+            _, rejected = parse_csv(HEAD + GOOD + text)
+            return rejected[0]["reason"] if rejected else "accepted"
+        except ValidationError as err:
+            return str(err)
+
+    def test_round_trip(self):
+        """Export a scenario to CSV and import it again"""
+        self.case("I1", "Normal use", "all records return unchanged")
+        flows = generate("port_scan")
+        back, rejected = parse_csv(to_csv(flows))
+        self.same((back == flows, rejected), (True, []), f"{len(back)} records, 0 refused")
+
+    def test_bad_rows(self):
+        """Rows with a bad address, port, outcome, time, or too few columns"""
+        self.case("I2", "Failure", "5 rows refused, the good row accepted")
+        rows = ["2026-01-15T09:00:00Z,999.1.1.1,10.10.0.20,22,TCP,OK,1",
+                "2026-01-15T09:00:00Z,203.0.113.5,10.10.0.20,70000,TCP,OK,1",
+                "2026-01-15T09:00:00Z,203.0.113.5,10.10.0.20,22,TCP,<script>,1",
+                "nan,203.0.113.5,10.10.0.20,22,TCP,OK,1", "2026-01-15T09:00:00Z,203.0.113.5"]
+        flows, rejected = parse_csv(HEAD + GOOD + "\n".join(rows))
+        self.same((len(flows), len(rejected)), (1, 5), f"{len(rejected)} refused, {len(flows)} accepted")
+
+    def test_public_address(self):
+        """Traffic from a real public address"""
+        self.case("I3", "Failure", "refused, lab addresses only")
+        reason = self.refused("2026-01-15T09:00:00Z,8.8.8.8,10.10.0.20,22,TCP,OK,1\n")
+        self.same("outside the lab" in reason, True, reason)
+
+    def test_unusable(self):
+        """Empty file, wrong columns, oversized file"""
+        self.case("I4", "Failure", "all three refused")
+        got = []
+        for text in ("", "a,b\n1,2\n", "x" * 2_000_001):
+            try:
+                parse_csv(text)
+                got.append("accepted")
+            except ValidationError as err:
+                got.append(str(err).split(":")[0])
+        self.same("accepted" in got, False, "; ".join(got))
+
+
+class Log(Case):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        self.log = AuditLog(self.folder)
+        for i in range(5):
+            self.log.write("TEST", "SUCCESS", number=i)
+
+    def change(self, edit):
+        lines = self.log.path.read_text("utf-8").splitlines()
+        self.log.path.write_text("\n".join(edit(lines)) + "\n", "utf-8")
+        return self.log.verify()
+
+    def test_intact(self):
+        """Check an untouched log, also after a restart"""
+        self.case("L1", "Normal use", "intact")
+        again = AuditLog(self.folder)
+        again.write("TEST", "SUCCESS")
+        self.same(again.verify()["ok"], True, again.verify()["message"])
+
+    def test_edit(self):
+        """Change one word in line 3"""
+        self.case("L2", "Attack", "tampering found at line 3")
+        r = self.change(lambda x: x[:2] + [x[2].replace("SUCCESS", "FAILED")] + x[3:])
+        self.same((r["ok"], r["line"]), (False, 3), r["message"])
+
+    def test_delete(self):
+        """Delete line 3"""
+        self.case("L3", "Attack", "tampering found at line 3")
+        r = self.change(lambda x: x[:2] + x[3:])
+        self.same((r["ok"], r["line"]), (False, 3), r["message"])
+
+    def test_cut(self):
+        """Cut the last two lines"""
+        self.case("L4", "Attack", "tampering found at the end")
+        r = self.change(lambda x: x[:3])
+        self.same(r["ok"], False, r["message"])
+
+    def test_redaction(self):
+        """A programming mistake passes a password to the log"""
+        self.case("L5", "Failure", "the password is not stored")
+        self.log.write("TEST", "SUCCESS", password=ADMIN_PW)
+        self.same(ADMIN_PW in self.log.path.read_text("utf-8"), False, "stored as [removed]")
+
+
+class Accounts(Case):
+    @classmethod
+    def setUpClass(cls):
+        cls.full_iterations = auth_module.ITERATIONS
+        auth_module.ITERATIONS = 1000            # keeps the tests quick
+        cls.addClassCleanup(setattr, auth_module, "ITERATIONS", cls.full_iterations)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.now = 0.0
+        self.auth = Auth(Path(self.tmp.name), clock=lambda: self.now)
+        self.people = [("admin", ADMIN_PW, "admin"), ("analyst", ANALYST_PW, "analyst")]
+        self.auth.setup(self.people)
+
+    def wrong(self, times):
+        last = None
+        for _ in range(times):
+            try:
+                self.auth.login("admin", "wrong-password")
+            except AuthError as err:
+                last = err
+        return last
+
+    def test_hashing(self):
+        """Look for passwords in the accounts file"""
+        self.case("S1", "Attack", "only salted hashes are found")
+        text = self.auth.path.read_text("utf-8")
+        data = json.loads(text)
+        self.same((ADMIN_PW in text, len({a["salt"] for a in data.values()})), (False, 2),
+                  "no password found, 2 different salts")
+
+    def test_lockout(self):
+        """4 wrong passwords, a 5th, the right one while locked, and after 60 s"""
+        self.case("S2", "Boundary", "refused, locked, still locked, signed in")
+        steps = ["locked" if isinstance(self.wrong(4), Locked) else "refused",
+                 "locked" if isinstance(self.wrong(1), Locked) else "refused"]
+        try:
+            self.auth.login("admin", ADMIN_PW)
+            steps.append("signed in")
+        except Locked:
+            steps.append("still locked")
+        self.now = 60.0
+        steps.append("signed in" if self.auth.login("admin", ADMIN_PW) else "")
+        self.same(steps, ["refused", "locked", "still locked", "signed in"], ", ".join(steps))
+
+    def test_expiry(self):
+        """Session left idle for 30 minutes, then one second longer"""
+        self.case("S3", "Boundary", "valid, then ended")
+        token = self.auth.login("admin", ADMIN_PW)
+        self.now = 1800.0
+        first = bool(self.auth.session(token))
+        self.now += 1801
+        self.same((first, bool(self.auth.session(token))), (True, False), "valid, then ended")
+
+    def test_second_setup(self):
+        """Run the first-time setup a second time"""
+        self.case("S4", "Attack", "refused")
+        with self.assertRaises(AuthError) as caught:
+            self.auth.setup(self.people)
+        self.same(str(caught.exception), "Setup has already been done.")
+
+
+class Web(Case):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.server = make_server(Path(cls.tmp.name), 0)
+        cls.addClassCleanup(cls.server.server_close)
+        serve_in_background(cls.server)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.port = cls.server.server_address[1]
+        cls.request("POST", "/api/setup", {"admin_name": "admin", "admin_password": ADMIN_PW,
+                                           "analyst_name": "analyst", "analyst_password": ANALYST_PW})
+        cls.admin = cls.sign_in("admin", ADMIN_PW)
+        cls.analyst = cls.sign_in("analyst", ANALYST_PW)
+
+    @classmethod
+    def request(cls, method, path, body=None, cookie="", **headers):
+        c = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=10)
+        send = {"X-NIDPS": "1", "Cookie": cookie, **{k.replace("_", "-"): v for k, v in headers.items()}}
+        c.request(method, path, json.dumps(body) if isinstance(body, dict) else body, send)
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, data, r.getheader("Set-Cookie")
+
+    @classmethod
+    def sign_in(cls, name, password):
+        return cls.request("POST", "/api/login", {"name": name, "password": password})[2].split(";")[0]
+
+    def test_no_login(self):
+        """Read the traffic, rules and log without signing in"""
+        self.case("W1", "Attack", "all refused (401)")
+        got = [self.request("GET", p)[0] for p in ("/api/state", "/api/rules", "/api/audit")]
+        self.same(got, [401, 401, 401])
+
+    def test_analyst(self):
+        """Analyst tries to change rules, unblock, and read the log"""
+        self.case("W2", "Attack", "all refused (403) and logged")
+        got = [self.request("POST", "/api/rules", {"reset": True}, self.analyst)[0],
+               self.request("POST", "/api/firewall", {"action": "unblock", "src": "203.0.113.5"}, self.analyst)[0],
+               self.request("GET", "/api/audit", None, self.analyst)[0]]
+        denied = [e for e in self.server.app.audit.recent() if e["outcome"] == "DENIED"]
+        self.same((got, len(denied) >= 3), ([403] * 3, True), f"{got}, {len(denied)} denials in the log")
+
+    def test_forged(self):
+        """Request forged by another website, and a foreign host name"""
+        self.case("W3", "Attack", "both refused (403)")
+        got = [self.request("POST", "/api/rules", {"reset": True}, self.admin, X_NIDPS="")[0],
+               self.request("GET", "/api/state", None, self.admin, Host="evil.example")[0]]
+        self.same(got, [403, 403])
+
+    def test_traversal(self):
+        """Ask the web server for the accounts file"""
+        self.case("W4", "Attack", "not found (404)")
+        got = [self.request("GET", p)[0] for p in ("/../data/private/accounts.json", "/data/private/audit.key")]
+        self.same(got, [404, 404])
+
+    def test_bad_rules(self):
+        """Admin enters limits of 0, 501 and text"""
+        self.case("W5", "Boundary", "all refused (400), rules unchanged")
+        before = json.dumps(self.server.app.rules.current)
+        got = []
+        for value in (0, 501, "abc"):
+            new = json.loads(before)
+            new["port_scan"]["threshold"] = value
+            got.append(self.request("POST", "/api/rules", {"settings": new}, self.admin)[0])
+        self.same((got, json.dumps(self.server.app.rules.current) == before), ([400] * 3, True), got)
+
+    def test_garbage(self):
+        """Broken JSON, a list, and an oversized request"""
+        self.case("W6", "Failure", "refused (400, 400, 413), server keeps running")
+        got = [self.request("POST", "/api/login", b)[0] for b in ("{", "[]", "x" * 30_000)]
+        alive = self.request("GET", "/api/session")[0]
+        self.same((got, alive), ([400, 400, 413], 200), f"{got}, still answering")
+
+    def test_full_replay(self):
+        """Play a port scan through the web interface and read the alert"""
+        self.case("W7", "Attack", "alert and block in the dashboard and in an intact log")
+        self.request("POST", "/api/replay", {"action": "start", "scenario": "port_scan",
+                                             "mode": "ips", "speed": 1}, self.analyst)
+        self.server.app.replay.advance(1000)
+        state = json.loads(self.request("GET", "/api/state", None, self.analyst)[1])
+        events = {e["event"] for e in self.server.app.audit.recent(50)}
+        self.same((state["alerts"][0]["rule"], state["status"], {"ALERT", "BLOCK"} <= events,
+                   self.server.app.audit.verify()["ok"]), ("port_scan", "finished", True, True),
+                  f"alert at {state['alerts'][0]['time']}, {state['totals']['blocked']} blocked, log intact")
+
+    def test_no_secrets(self):
+        """Search the finished log for passwords and session codes"""
+        self.case("W8", "Failure", "none found")
+        self.request("POST", "/api/login", {"name": ADMIN_PW, "password": "oops"})   # typed in the wrong box
+        text = self.server.app.audit.path.read_text("utf-8")
+        codes = [ADMIN_PW, ADMIN_PW.lower(), ANALYST_PW, self.admin.split("=")[1]]
+        self.same([c for c in codes if c in text], [], "none found")
+
+
+if __name__ == "__main__":
+    unittest.main()
