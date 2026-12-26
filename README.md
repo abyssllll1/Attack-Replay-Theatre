@@ -78,3 +78,7 @@ sleeps after 15 idle minutes and forgets visitor accounts, the log and changed r
 
 See `docs/Project_Structure.pdf` for the architecture, threat model and file map, and
 `docs/TEST_RESULTS.md` for the test results. This is a teaching prototype, not a product.
+
+## License
+
+MIT License. See [LICENSE](LICENSE).
