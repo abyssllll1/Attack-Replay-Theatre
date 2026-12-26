@@ -54,11 +54,11 @@ Create a Render **Web Service** from this repository with these settings:
 | Build command | `python --version` |
 | Start command | `python run.py` |
 | Health check path | `/healthz` |
-| Environment | `ADMIN_PASSWORD` and `ANALYST_PASSWORD`, different, at least 10 characters each |
+| Environment | `ADMIN_PASSWORD`, at least 10 characters, without the word "admin" |
 
-`ADMIN_NAME` and `ANALYST_NAME` are optional. In hosted mode the setup page is switched off, so strangers
-cannot create the accounts, and the session cookie is sent over HTTPS only. On the free plan the service
-sleeps after 15 idle minutes and forgets its log and changed rules. All visitors share one replay.
+Visitors create their own account and are always analysts. Only the owner, who sets `ADMIN_PASSWORD`, is admin.
+Each user has a private replay. The session cookie is sent over HTTPS only. On the free plan the service
+sleeps after 15 idle minutes and forgets visitor accounts, the log and changed rules.
 
 ## Where things are
 

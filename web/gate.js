@@ -37,6 +37,29 @@ document.querySelectorAll('.gate input[type=password]').forEach(input => {
 
 const hidePasswords = form => form.querySelectorAll('.peek').forEach(b => { if (b.textContent === 'Hide') b.click(); });
 
+function passwordChecks(name, password, again) {
+  const pw = password.value, user = name.value.trim().toLowerCase();
+  return [[`At least ${MIN} characters`, pw.length >= MIN],
+    ['Does not contain the username', !!pw && !!user && !pw.toLowerCase().includes(user)],
+    ['Typed the same twice', !!pw && pw === again.value]];
+}
+function listChecks(id, checks) {
+  $(id).replaceChildren(...checks.map(([text, ok]) => el('li', { class: ok ? 'ok' : '' },
+    el('i', { 'aria-hidden': 'true' }, ok ? '✓' : '○'), text, el('span', { class: 'hidden' }, ok ? ' (done)' : ' (not yet)'))));
+}
+
+// Which form a visitor sees first. On a public address, newcomers sign up.
+export function showGate({ setup_needed, signup }) {
+  let known = false;
+  try { known = localStorage.getItem('has-account') === 'yes'; } catch { /* storage may be off */ }
+  $('setup-form').hidden = !setup_needed;
+  $('signup-form').hidden = !signup || known;
+  $('login-form').hidden = setup_needed || (signup && !known);
+  document.querySelectorAll('.hosted').forEach(n => { n.hidden = !signup; });
+  document.querySelectorAll('.local').forEach(n => { n.hidden = signup; });
+}
+const remember = () => { try { localStorage.setItem('has-account', 'yes'); } catch { /* not remembered */ } };
+
 // ---- sign in -----------------------------------------------------------------------
 export function initGate(done) {
   const login = $('login-form'), button = login.querySelector('.main');
@@ -69,6 +92,7 @@ export function initGate(done) {
       await api('/api/login', { name: name.value, password: password.value });
       showError(login, ''); mark(false);
       hidePasswords(login);
+      remember();
       login.reset();
       await done();
     } catch (err) {
@@ -91,25 +115,20 @@ export function initGate(done) {
 
   // ---- first-time setup -------------------------------------------------------------
   const setup = $('setup-form'), f = setup.elements;
-  const checks = () => ['admin', 'analyst'].flatMap(who => {
-    const pw = f[`${who}_password`].value, name = f[`${who}_name`].value.trim().toLowerCase();
-    return [[who, `At least ${MIN} characters`, pw.length >= MIN],
-      [who, 'Does not contain the username', !!pw && !!name && !pw.toLowerCase().includes(name)],
-      [who, 'Typed the same twice', !!pw && pw === f[`${who}_again`].value],
-      ...(who === 'analyst' ? [[who, 'Different from the admin password', !!pw && pw !== f.admin_password.value]] : [])];
-  });
+  const checks = () => ['admin', 'analyst'].flatMap(who =>
+    [...passwordChecks(f[`${who}_name`], f[`${who}_password`], f[`${who}_again`]),
+      ...(who === 'analyst' ? [['Different from the admin password', !!f.analyst_password.value && f.analyst_password.value !== f.admin_password.value]] : [])]
+      .map(check => [who, ...check]));
   const refresh = () => {
     const all = checks();
-    for (const who of ['admin', 'analyst'])
-      $(`${who}-checks`).replaceChildren(...all.filter(c => c[0] === who).map(([, text, ok]) =>
-        el('li', { class: ok ? 'ok' : '' }, el('i', { 'aria-hidden': 'true' }, ok ? '✓' : '○'), text, el('span', { class: 'hidden' }, ok ? ' (done)' : ' (not yet)'))));
+    for (const who of ['admin', 'analyst']) listChecks(`${who}-checks`, all.filter(c => c[0] === who).map(c => c.slice(1)));
     return all.every(c => c[2]);
   };
   setup.addEventListener('input', () => { refresh(); showError(setup, ''); });
   refresh();
   setup.addEventListener('submit', async e => {
     e.preventDefault();
-    if (!refresh()) { showError(setup, 'Some points below the passwords are still open.'); return; }
+    if (!refresh()) { showError(setup, 'Some of the points above are still open.'); return; }
     const create = setup.querySelector('.main');
     create.disabled = true;
     try {
@@ -123,6 +142,35 @@ export function initGate(done) {
     } catch (err) { showError(setup, err.message); }
     create.disabled = false;
   });
+
+  // ---- visitor sign-up on a public address ----------------------------------------------
+  const signup = $('signup-form'), v = signup.elements;
+  const refreshSignup = () => {
+    const list = passwordChecks(v.name, v.password, v.again);
+    listChecks('signup-checks', list);
+    return list.every(c => c[1]);
+  };
+  refreshSignup();
+  signup.addEventListener('input', () => { refreshSignup(); showError(signup, ''); });
+  signup.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!refreshSignup()) { showError(signup, 'Some of the points above are still open.'); return; }
+    const create = signup.querySelector('.main'), label = create.textContent;
+    create.disabled = true;
+    create.textContent = 'Creating…';
+    try {
+      await api('/api/signup', { name: v.name.value, password: v.password.value });
+      hidePasswords(signup);
+      signup.reset();
+      remember();
+      await done();
+    } catch (err) { showError(signup, err.message); }
+    create.disabled = false;
+    create.textContent = label;
+  });
+  const swap = (from, to) => { from.hidden = true; to.hidden = false; to.elements.name.focus(); };
+  $('to-signup').onclick = () => swap(login, signup);
+  $('to-login').onclick = () => swap(signup, login);
 }
 
 // ---- the moving picture beside the sign-in form ---------------------------------------

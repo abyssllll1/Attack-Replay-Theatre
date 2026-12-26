@@ -30,18 +30,17 @@ def run_public(host: str):
     environment, because files there are lost whenever the service restarts."""
     server = make_server(DATA, int(os.environ.get("PORT", 10000)), public_host=host)
     server.app.auth.reset()
-    passwords = [os.environ.get(f"{who}_PASSWORD", "") for who in ("ADMIN", "ANALYST")]
-    if all(passwords):
+    people = [(os.environ.get(f"{who}_NAME", who.lower()), os.environ[f"{who}_PASSWORD"], who.lower())
+              for who in ("ADMIN", "ANALYST") if os.environ.get(f"{who}_PASSWORD")]
+    if not os.environ.get("ADMIN_PASSWORD"):
+        print("There is no admin yet. Set ADMIN_PASSWORD in the hosting settings.")
+    if people:
         try:
-            server.app.auth.setup([
-                (os.environ.get("ADMIN_NAME", "admin"), passwords[0], "admin"),
-                (os.environ.get("ANALYST_NAME", "analyst"), passwords[1], "analyst")])
-            server.app.audit.write("SETUP", "SUCCESS", accounts=2)
-            print("Accounts are ready.")
+            server.app.auth.setup(people)
+            server.app.audit.write("SETUP", "SUCCESS", accounts=len(people))
+            print("Accounts are ready: " + ", ".join(role for _, _, role in people))
         except AuthError as err:             # the message never contains a password
             print(f"Accounts were not created: {err}")
-    else:
-        print("Set ADMIN_PASSWORD and ANALYST_PASSWORD in the hosting settings.")
     print(f"Attack Replay Theatre is running at https://{host}/", flush=True)
     server.serve_forever()
 

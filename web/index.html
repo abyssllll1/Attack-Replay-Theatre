@@ -52,15 +52,26 @@
         <div class="error" role="alert"></div>
         <button class="main">Create accounts</button>
       </form>
+      <form id="signup-form" novalidate hidden>
+        <h2>Create your account</h2>
+        <p>Choose a name and a made-up password, not one you use elsewhere. You get your own private simulator as an analyst.</p>
+        <label>Username <input name="name" autocomplete="username" maxlength="24" required></label>
+        <label>Password <input name="password" type="password" maxlength="128" autocomplete="new-password" required></label>
+        <label>Password again <input name="again" type="password" maxlength="128" autocomplete="new-password" required></label>
+        <ul class="checks" id="signup-checks"></ul>
+        <div class="error" role="alert"></div>
+        <button class="main">Create account and start</button>
+        <p>Already have one? <button type="button" class="link" id="to-login">Sign in</button></p>
+      </form>
       <form id="login-form" hidden>
         <h2>Sign in</h2>
-        <p id="not-configured" hidden>The owner has not set the passwords yet. In the Render dashboard, add
-          ADMIN_PASSWORD and ANALYST_PASSWORD under Environment. They must differ and have at least 10 characters.</p>
         <label>Username <input name="name" autocomplete="username" maxlength="40" required></label>
         <label>Password <input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>
         <div class="error" role="alert"></div>
         <button class="main">Sign in</button>
-        <details><summary>Forgot your password?</summary>
+        <p class="hosted" hidden>New here? <button type="button" class="link" id="to-signup">Create an account</button></p>
+        <p class="hosted fine" hidden>Visitor accounts are deleted when the site goes to sleep. If yours stopped working, create it again.</p>
+        <details class="local"><summary>Forgot your password?</summary>
           <p>Passwords cannot be looked up, because only a hash is stored. Stop the simulator and run
             <code>py run.py --reset-accounts</code> to create both accounts again.</p></details>
       </form>

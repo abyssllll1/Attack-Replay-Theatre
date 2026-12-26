@@ -1,5 +1,5 @@
 import { $, api, el, guarded, hms, onTheme, toast, whenSignedOut } from '/common.js';
-import { initGate } from '/gate.js';
+import { initGate, showGate } from '/gate.js';
 import { initLab, labVerdict } from '/lab.js';
 import { NetworkMap, drawTimeline } from '/map.js';
 import { showReport } from '/report.js';
@@ -20,9 +20,7 @@ $('logout').onclick = guarded(async () => { await api('/api/logout', {}); locati
 async function start() {
   const session = await api('/api/session');
   $('gate').hidden = !!session.user;
-  $('setup-form').hidden = !session.setup_needed;
-  $('login-form').hidden = session.setup_needed;
-  $('not-configured').hidden = !session.not_configured;
+  if (!session.user) showGate(session);
   if (!session.user) return;
   me = session;
   info = await api('/api/info');

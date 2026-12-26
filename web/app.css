@@ -53,7 +53,8 @@ main:has(.gate:not([hidden])) { padding: 0; }
 .intro .fine, .fine { font-size: 14px; color: var(--muted); }
 .door { display: grid; place-items: center; padding: 64px 32px 32px; }
 .door form { width: 100%; display: grid; gap: 14px; }
-#login-form { max-width: 360px; }
+#login-form, #signup-form { max-width: 380px; }
+button.link { height: auto; padding: 0; border: 0; background: none; color: var(--ink); text-decoration: underline; font-weight: 600; }
 .door h2 { font-size: 24px; }
 .door p { color: var(--muted); }
 .door label { display: grid; gap: 4px; }

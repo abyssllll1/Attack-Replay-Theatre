@@ -3,6 +3,7 @@ import json
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from base import Case, ROOT
@@ -11,6 +12,7 @@ from nidps.audit import AuditLog
 from nidps.auth import Auth, AuthError, Locked
 from nidps.importer import parse_csv, to_csv
 from nidps.models import ValidationError
+from nidps.replay import Busy, Replays
 from nidps.server import make_server, serve_in_background
 from nidps.traffic import generate
 
@@ -175,6 +177,37 @@ class Accounts(Case):
         self.now += 1801
         self.same((first, bool(self.auth.session(token))), (True, False), "valid, then ended")
 
+    def test_signup_limit(self):
+        """21 sign-ups within one minute, then one more a minute later"""
+        self.case("S6", "Boundary", "the 21st is refused, the later one works")
+        results = []
+        for i in range(22):
+            if i == 21:
+                self.now += 60
+            try:
+                self.auth.register(f"guest{i:02}", "Visitor-Pass-9")
+                results.append("ok")
+            except AuthError:
+                results.append("refused")
+        self.same(results, ["ok"] * 20 + ["refused", "ok"], "20 accepted, 21st refused, later one accepted")
+
+    def test_places(self):
+        """All 25 replay places are in use, and later one is left idle"""
+        self.case("S7", "Boundary", "26th user waits, then gets the idle place")
+        replays = Replays(AuditLog(Path(self.tmp.name)), lambda: {}, clock=lambda: self.now)
+        with unittest.mock.patch("nidps.replay.Pipeline"):
+            for i in range(25):
+                replays.of(f"u{i}")
+            try:
+                replays.of("late")
+                got = ["let in"]
+            except Busy:
+                got = ["busy"]
+            self.now = 61.0
+            replays.of("late")
+        got.append("let in" if "late" in replays.items and "u0" not in replays.items else "wrong")
+        self.same(got, ["busy", "let in"], ", then ".join(got))
+
     def test_second_setup(self):
         """Run the first-time setup a second time"""
         self.case("S4", "Attack", "refused")
@@ -265,7 +298,7 @@ class Web(Http):
         self.case("W7", "Attack", "alert and block in the dashboard and in an intact log")
         self.request("POST", "/api/replay", {"action": "start", "scenario": "port_scan",
                                              "mode": "ips", "speed": 1}, self.analyst)
-        self.server.app.replay.advance(1000)
+        self.server.app.replays.of("analyst").advance(1000)
         state = json.loads(self.request("GET", "/api/state", None, self.analyst)[1])
         events = {e["event"] for e in self.server.app.audit.recent(50)}
         self.same((state["alerts"][0]["rule"], state["status"], {"ALERT", "BLOCK"} <= events,
@@ -280,7 +313,7 @@ class Web(Http):
         def state():
             return json.loads(self.request("GET", "/api/state", None, self.analyst)[1])["results"]
         early = state()
-        self.server.app.replay.advance(1000)
+        self.server.app.replays.of("analyst").advance(1000)
         one = state()["attackers"][0]
         self.same((early, one["rule"], one["passed"]), (None, "repeated_attempts", 6),
                   f"no early result, then caught after {one['caught_after']} s")
@@ -308,12 +341,33 @@ class Hosted(Http):
         cls.addClassCleanup(cls.server.shutdown)
         cls.port = cls.server.server_address[1]
 
+    def sign_up(self, name, **extra):
+        return self.request("POST", "/api/signup", {"name": name, "password": "Visitor-Pass-9", **extra}, Host=self.PUBLIC)
+
     def test_claim(self):
-        """Stranger opens the public address before the accounts exist"""
-        self.case("H1", "Attack", "setup refused (403), page says it is not configured")
+        """Stranger tries the first-time setup, and signs up asking to be admin"""
+        self.case("H1", "Attack", "setup refused (403), account is only an analyst")
         status = self.request("POST", "/api/setup", {}, Host=self.PUBLIC)[0]
-        info = json.loads(self.request("GET", "/api/session", Host=self.PUBLIC)[1])
-        self.same((status, info["setup_needed"], info["not_configured"]), (403, False, True), f"{status}, not configured")
+        cookie = self.sign_up("mallory", role="admin")[2].split(";")[0]
+        role = json.loads(self.request("GET", "/api/session", None, cookie, Host=self.PUBLIC)[1])["role"]
+        log = self.request("GET", "/api/audit", None, cookie, Host=self.PUBLIC)[0]
+        self.same((status, role, log), (403, "analyst", 403), f"{status}, role {role}, security log refused ({log})")
+
+    def test_names(self):
+        """Sign up as admin, with a used name, and with a short password"""
+        self.case("H4", "Failure", "all refused (400)")
+        self.sign_up("sara")
+        got = [self.sign_up("Admin")[0], self.sign_up("SARA")[0], self.sign_up("tom", password="short")[0]]
+        self.same(got, [400, 400, 400])
+
+    def test_private(self):
+        """Two visitors use the simulator at the same time"""
+        self.case("H5", "Normal use", "each sees only their own replay")
+        one, two = (self.sign_up(n)[2].split(";")[0] for n in ("visitor1", "visitor2"))
+        self.request("POST", "/api/replay", {"action": "start", "scenario": "port_scan", "mode": "ips", "speed": 1},
+                     one, Host=self.PUBLIC)
+        states = [json.loads(self.request("GET", "/api/state", None, c, Host=self.PUBLIC)[1])["status"] for c in (one, two)]
+        self.same(states, ["running", "idle"], ", ".join(states))
 
     def test_hosts(self):
         """Public host name, another host name, and the health check"""

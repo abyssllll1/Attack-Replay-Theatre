@@ -2,7 +2,8 @@
 
 By default it listens on this computer only. With a public host name (used on
 Render) it also accepts that name, sends the session cookie over HTTPS only,
-and refuses the first-time setup page, so a stranger cannot claim the accounts.
+and replaces the first-time setup page with visitor sign-up. Visitors are always
+analysts, so a stranger can never become the admin.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from .auth import Auth, AuthError, Locked, WrongLogin, allowed
 from .importer import MAX_BYTES, parse_csv
 from .models import ValidationError, clean_ip
 from .pipeline import IDS, IPS
-from .replay import SPEEDS, Replay
+from .replay import SPEEDS, Busy, Replays
 from .rules import LIMITS, RULES, RuleStore
 from .traffic import (HOSTS, LAB_LIMITS, SCENARIOS, generate, generate_attack,
                       validate_attack)
@@ -52,7 +53,7 @@ class App:
         self.rules = RuleStore(ROOT / "config" / "rules.json", data / "rules.json")
         if self.rules.load_error:
             self.audit.write("SETTINGS_LOAD", "FAILED", reason=self.rules.load_error)
-        self.replay = Replay(self.audit, lambda: self.rules.current)
+        self.replays = Replays(self.audit, lambda: self.rules.current)
 
 
 class HttpError(Exception):
@@ -88,6 +89,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": err.message, **err.extra}, err.status)
         except (ValidationError, AuthError) as err:
             self._json({"error": str(err)[:1].upper() + str(err)[1:]}, 400)
+        except Busy:
+            self._json({"error": "Many people are using the simulator. Please try again in a minute."}, 503)
         except (ConnectionError, TimeoutError):
             self.close_connection = True
         except Exception as err:         # no internal details reach the browser
@@ -129,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/session":
             session = app.auth.session(self._token())
             return self._json({"setup_needed": app.auth.setup_needed and not app.public_host,
-                               "not_configured": app.auth.setup_needed and bool(app.public_host),
+                               "signup": bool(app.public_host),
                                "user": session and session["user"],
                                "role": session and session["role"]})
         if url.path == "/api/info":
@@ -139,9 +142,9 @@ class Handler(BaseHTTPRequestHandler):
                 "scenarios": [{"id": k, "title": s.title, "watch": s.watch, "speed": s.speed}
                               for k, s in SCENARIOS.items()]})
         if url.path == "/api/state":
-            self._need("view")
+            user = self._need("view")["user"]
             run, flow, alert = (self._cursor(query, k) for k in ("run", "flow", "alert"))
-            return self._json(app.replay.snapshot(run, flow, alert))
+            return self._json(app.replays.of(user).snapshot(run, flow, alert))
         if url.path == "/api/rules":
             self._need("view")
             return self._json({"current": app.rules.current, "defaults": app.rules.defaults})
@@ -159,8 +162,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"entries": app.audit.recent()})
         if url.path == "/api/alerts.csv":
             session = self._need("view")
-            app.audit.write("EXPORT", "ALLOWED", session["user"], alerts=len(app.replay.alerts))
-            return self._send(self._alerts_csv(), "text/csv; charset=utf-8",
+            replay = app.replays.of(session["user"])
+            app.audit.write("EXPORT", "ALLOWED", session["user"], alerts=len(replay.alerts))
+            return self._send(self._alerts_csv(replay), "text/csv; charset=utf-8",
                               {"Content-Disposition": 'attachment; filename="alerts.csv"'})
         raise HttpError(404, "Not found.")
 
@@ -171,14 +175,15 @@ class Handler(BaseHTTPRequestHandler):
             raise ValidationError("bad cursor")
         return int(value)
 
-    def _alerts_csv(self) -> bytes:
+    @staticmethod
+    def _alerts_csv(replay) -> bytes:
         out = io.StringIO()
         columns = ["time", "title", "severity", "src", "dst", "port", "count", "threshold",
                    "window", "reason", "action"]
         writer = csv.DictWriter(out, columns, extrasaction="ignore")
         writer.writeheader()
-        with self.app.replay.lock:
-            writer.writerows(self.app.replay.alerts)
+        with replay.lock:
+            writer.writerows(replay.alerts)
         return out.getvalue().encode()
 
     # ---- POST -----------------------------------------------------------------------
@@ -201,11 +206,18 @@ class Handler(BaseHTTPRequestHandler):
 
         if url.path == "/api/setup":
             if app.public_host:
-                raise HttpError(403, "On a public address, the owner sets the accounts.")
+                raise HttpError(403, "On a public address, the owner sets the admin account.")
             app.auth.setup([(self._text(data, "admin_name"), self._text(data, "admin_password"), "admin"),
                             (self._text(data, "analyst_name"), self._text(data, "analyst_password"), "analyst")])
             app.audit.write("SETUP", "SUCCESS", accounts=len(app.auth.accounts))
             return self._json({"ok": True})
+        if url.path == "/api/signup":
+            if not app.public_host:
+                raise HttpError(403, "Sign-up is only open on a public address.")
+            name = self._text(data, "name")
+            token = app.auth.register(name, self._text(data, "password"))
+            app.audit.write("SIGNUP", "SUCCESS", name.strip().lower(), role="analyst")
+            return self._json({"ok": True}, cookie=f"={token}")
         if url.path == "/api/login":
             return self._login(self._text(data, "name"), self._text(data, "password"))
         if url.path == "/api/logout":
@@ -215,28 +227,30 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True}, cookie="; Max-Age=0")
         if url.path == "/api/replay":
             user = self._need("replay")["user"]
+            replay = app.replays.of(user)
             action = data.get("action")
             if action == "start":
                 name = self._text(data, "scenario")
                 if name not in SCENARIOS:
                     raise ValidationError("unknown scenario")
-                app.replay.play(generate(name), SCENARIOS[name].title, data.get("mode"),
+                replay.play(generate(name), SCENARIOS[name].title, data.get("mode"),
                                 data.get("speed"), user)
             elif action == "attack":
                 attack = validate_attack(data.get("attack"))
                 flows = generate_attack(attack)
-                app.replay.play(flows, f"Attack Lab: {RULES[attack['kind']]['title'].lower()}",
+                replay.play(flows, f"Attack Lab: {RULES[attack['kind']]['title'].lower()}",
                                 data.get("mode"), self._speed_for(flows, 25), user, attack)
             else:
-                app.replay.control(action, data.get("speed"), user)
+                replay.control(action, data.get("speed"), user)
             return self._json({"ok": True})
         if url.path == "/api/firewall":
             user = self._need("firewall")["user"]
+            replay = app.replays.of(user)
             src = clean_ip(self._text(data, "src"))
             if data.get("action") == "block":
-                app.replay.block(src, user)
+                replay.block(src, user)
             elif data.get("action") == "unblock":
-                app.replay.unblock(src, user)
+                replay.unblock(src, user)
             else:
                 raise ValidationError("unknown action")
             return self._json({"ok": True})
@@ -285,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
             self.app.audit.write("IMPORT", "REJECTED", user, reason=str(err))
             raise
         self.app.audit.write("IMPORT", "SUCCESS", user, accepted=len(flows), rejected=len(rejected))
-        self.app.replay.play(flows, "Imported file", IPS, self._speed_for(flows, 45), user)
+        self.app.replays.of(user).play(flows, "Imported file", IPS, self._speed_for(flows, 45), user)
         self._json({"accepted": len(flows), "rejected": len(rejected), "examples": rejected[:5]})
 
     @staticmethod

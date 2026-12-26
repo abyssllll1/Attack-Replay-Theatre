@@ -27,6 +27,7 @@ class Replay:
         self.lock = threading.RLock()
         self.run_id = 0
         self.status = "idle"
+        self.user = "system"
         self._reset([], "", IPS, 1)
 
     def _reset(self, flows, title, mode, speed):
@@ -167,7 +168,8 @@ class Replay:
                  "evidence": [flow_view(f) for f in hit.evidence]}
         self.alerts.append(alert)
         common = {"source": hit.src, "destination": hit.dst, "port": hit.dport,
-                  "event_time": alert["time"], "alert": alert["id"], "run": self.run_id}
+                  "event_time": alert["time"], "alert": alert["id"], "run": self.run_id,
+                  "replay_of": self.user}
         self.audit.write("ALERT", "DETECTED", rule=hit.rule, reason=hit.reason, **common)
         if response:
             self.audit.write("SHIELD" if outcome == "SHIELDED" else "BLOCK", outcome,
@@ -177,7 +179,7 @@ class Replay:
         for item in ended:
             self.audit.write("BLOCK_ENDED", "EXPIRED",
                              source=item.get("src", "any"), destination=item.get("dst", "any"),
-                             dropped=item["dropped"], run=self.run_id)
+                             dropped=item["dropped"], run=self.run_id, replay_of=self.user)
 
     def _finish(self, outcome, user):
         self.status = "finished" if outcome == "FINISHED" else "stopped"
@@ -224,3 +226,33 @@ class Replay:
                              "left": round(s["until"] - self.now)} for s in fw.shields.values()],
                 "buckets": self.buckets, "attack": self.attack, "results": self._results(),
             }
+
+
+class Busy(Exception):
+    """Every replay place is in use."""
+
+
+class Replays:
+    """Gives each user a private replay, and frees the ones nobody watches."""
+    LIMIT, WATCHED = 25, 60           # places, seconds since the last request
+
+    def __init__(self, audit: AuditLog, get_settings, clock=time.monotonic):
+        self.make = lambda: Replay(audit, get_settings)
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.items: dict[str, list] = {}         # user -> [replay, last used]
+
+    def of(self, user: str) -> Replay:
+        with self.lock:
+            now = self.clock()
+            if user not in self.items:
+                if len(self.items) >= self.LIMIT:
+                    oldest = min(self.items, key=lambda u: self.items[u][1])
+                    if now - self.items[oldest][1] < self.WATCHED:
+                        raise Busy
+                    old = self.items.pop(oldest)[0]
+                    if old.status in ("running", "paused"):
+                        old.control("stop")
+                self.items[user] = [self.make(), now]
+            self.items[user][1] = now
+            return self.items[user][0]

@@ -1,10 +1,11 @@
 # Test results
 
-Run on 2026-12-26 09:56 with Python 3.13.18. **52 of 52 tests passed.**
+Run on 2026-12-26 10:07 with Python 3.13.18. **56 of 56 tests passed.**
 
 | No. | Type | Test | Expected | Actual | Result |
 |---|---|---|---|---|---|
 | H3 | Normal use | Session cookie on the public address | marked Secure, HttpOnly and SameSite=Strict | Secure, HttpOnly, SameSite=Strict | Pass |
+| H5 | Normal use | Two visitors use the simulator at the same time | each sees only their own replay | running, idle | Pass |
 | I1 | Normal use | Export a scenario to CSV and import it again | all records return unchanged | 254 records, 0 refused | Pass |
 | L1 | Normal use | Check an untouched log, also after a restart | intact | All 6 lines are intact. | Pass |
 | N1 | Normal use | Normal campus day in blocking mode | 0 alerts, 0 connections blocked | 0 alerts, 0 of 308 connections blocked | Pass |
@@ -33,8 +34,9 @@ Run on 2026-12-26 09:56 with Python 3.13.18. **52 of 52 tests passed.**
 | C2 | Boundary | Attack Lab: the explanation of an escape names the right numbers | slow scan rule saw 11, the limit is 12 | Port scan rule: the most it saw in 10 seconds was 1, and the limit is 10 different ports. Slow scan rule: the most it saw in 600 seconds was 11, and the limit is 12 different ports. | Pass |
 | C3 | Boundary | Attack Lab: 36 attacks, comparing each result with the calculated limit | all results agree with the calculation | 36 of 36 agree | Pass |
 | C4 | Failure | Attack Lab: unknown attack, outside target, 9,999 ports, gap of 0 | all four refused | 4 of 4 refused | Pass |
-| H1 | Attack | Stranger opens the public address before the accounts exist | setup refused (403), page says it is not configured | 403, not configured | Pass |
+| H1 | Attack | Stranger tries the first-time setup, and signs up asking to be admin | setup refused (403), account is only an analyst | 403, role analyst, security log refused (403) | Pass |
 | H2 | Attack | Public host name, another host name, and the health check | 200, 403, 200 | [200, 403, 200] | Pass |
+| H4 | Failure | Sign up as admin, with a used name, and with a short password | all refused (400) | [400, 400, 400] | Pass |
 | I2 | Failure | Rows with a bad address, port, outcome, time, or too few columns | 5 rows refused, the good row accepted | 5 refused, 1 accepted | Pass |
 | I3 | Failure | Traffic from a real public address | refused, lab addresses only | address is outside the lab ranges (private or documentation only) | Pass |
 | I4 | Failure | Empty file, wrong columns, oversized file | all three refused | missing columns; missing columns; file is larger than 2 MB | Pass |
@@ -47,6 +49,8 @@ Run on 2026-12-26 09:56 with Python 3.13.18. **52 of 52 tests passed.**
 | S3 | Boundary | Session left idle for 30 minutes, then one second longer | valid, then ended | valid, then ended | Pass |
 | S4 | Attack | Run the first-time setup a second time | refused | Setup has already been done. | Pass |
 | S5 | Failure | Message after a wrong password, for a real and an invented username | asks to try again, shows tries left, same text for both | Incorrect username or password. Please try again. 4 tries left before a 60-second lock. | Pass |
+| S6 | Boundary | 21 sign-ups within one minute, then one more a minute later | the 21st is refused, the later one works | 20 accepted, 21st refused, later one accepted | Pass |
+| S7 | Boundary | All 25 replay places are in use, and later one is left idle | 26th user waits, then gets the idle place | busy, then let in | Pass |
 | W1 | Attack | Read the traffic, rules and log without signing in | all refused (401) | [401, 401, 401] | Pass |
 | W2 | Attack | Analyst tries to change rules, unblock, and read the log | all refused (403) and logged | [403, 403, 403], 3 denials in the log | Pass |
 | W3 | Attack | Request forged by another website, and a foreign host name | both refused (403) | [403, 403] | Pass |
