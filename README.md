@@ -4,6 +4,10 @@ A network intrusion detection and prevention simulator for the Information Secur
 Simulated traffic plays on a live map. Five rules spot attacks, explain why, and a simulated firewall
 blocks them. No packet is ever sent, captured or scanned.
 
+**Live demo:** https://attack-replay-theatre.onrender.com
+
+Create an account to try it as an analyst. If the site has been asleep, the first visit takes about a minute.
+
 ## Start it (Windows)
 
 1. Double-click `START.bat`. It needs Python 3.10 or newer and installs nothing.
