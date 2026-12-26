@@ -21,6 +21,8 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
 <table><tbody>
 <tr><td><b>Attacks can be watched</b></td><td>Connections move across a map and are stopped at the firewall.</td></tr>
 <tr><td><b>The audience can attack it</b></td><td>In the Attack Lab, anyone can design an attack and guess whether it is caught. The result explains why.</td></tr>
+<tr><td><b>The whole class can attack at once</b></td><td>In a class battle, up to 60 people join from their phones by QR code. One shared firewall defends the map, and a scoreboard rewards whoever stays unnoticed.</td></tr>
+<tr><td><b>A trap for patient attackers</b></td><td>A decoy server that nobody honest visits. One touch exposes an attacker who is too slow for every counting rule.</td></tr>
 <tr><td><b>Every alert explains itself</b></td><td>It shows the exact connections, the count, and the limit that was reached.</td></tr>
 <tr><td><b>Before and after</b></td><td>The same attack can be played with blocking off and on.</td></tr>
 <tr><td><b>It shows its own mistakes</b></td><td>One traffic set is built to defeat the default rules. The evaluation reports the missed attack and the false alarm.</td></tr>
@@ -74,6 +76,7 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
 <tr><td>Host sweep</td><td>different machines, same port</td><td>6 in 20 s</td><td>block source 120 s</td></tr>
 <tr><td>Slow scan</td><td>different ports, long window</td><td>12 in 600 s</td><td>block source 900 s</td></tr>
 <tr><td>Connection flood</td><td>half-open connections to one service, any source</td><td>80 in 5 s</td><td>shield the service 60 s</td></tr>
+<tr><td>Decoy touched</td><td>any completed or refused contact with a decoy</td><td>1</td><td>block source 600 s</td></tr>
 </tbody></table>
 <p>Each repeat offence doubles the block time. A flood uses forged addresses, so blocking them one by one is useless. The shield lets in only sources that connected to that service before.</p>
 
@@ -94,13 +97,16 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
 <tr><td>T5 Log is altered to hide an attack (A5)</td><td>A log is an ordinary file</td><td>No reliable evidence</td><td>Chained HMAC, signed end marker</td><td>L2, L3, L4</td></tr>
 <tr><td>T6 Misuse of the tool (A4, A6)</td><td>Weak sign-in, too many rights</td><td>Defences switched off</td><td>Password hashing, lockout, roles</td><td>S1, S2, W1, W2</td></tr>
 <tr><td>T7 Malicious import file</td><td>Untrusted input</td><td>Crash, script injection</td><td>Strict validation, size limits</td><td>I2, I3, I4</td></tr>
+<tr><td>T8 Very slow exploration (A1, A3)</td><td>Counting rules forget after minutes</td><td>Attacker maps the network unseen</td><td>Decoy server, block</td><td>D1, D2</td></tr>
+<tr><td>T9 Misuse of a class battle (A4, A6)</td><td>Players have no account</td><td>Access to rules or log, disruption</td><td>Random join code, separate player cookie without rights, player and attack limits, removal by the host</td><td>K2 to K7</td></tr>
 </tbody></table>
 
 <h2>6. Security mechanisms and why they were chosen</h2>
-<p>The professor asks for at least three. The prototype has seven.</p>
+<p>The professor asks for at least three. The prototype has eight.</p>
 <table><thead><tr><th>Mechanism</th><th>How</th><th>Why</th></tr></thead><tbody>
 <tr><td>IDS rules</td><td>Sliding time windows</td><td>Every decision can be explained, unlike a trained model</td></tr>
 <tr><td>Simulated firewall</td><td>Timed block, growing with each offence, plus shield</td><td>A permanent block would punish mistakes for ever</td></tr>
+<tr><td>Decoy server</td><td>A fake server on the map. Forged half-open contacts are ignored.</td><td>Catches slow attackers with hardly any false alarms, because no honest user goes there</td></tr>
 <tr><td>Password hashing</td><td>PBKDF2-SHA256, 600,000 rounds, own salt per account</td><td>A stolen file does not reveal passwords, and guessing is slow</td></tr>
 <tr><td>Rate limiting</td><td>60 s lockout after 5 wrong passwords. The page shows the tries left.</td><td>Stops guessing against the tool itself</td></tr>
 <tr><td>Authorization</td><td>Two roles, checked on the server for every request. Online visitors can sign up only as analysts.</td><td>Least privilege: investigating does not need the right to change defences</td></tr>
@@ -118,13 +124,15 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
   config/rules.json      default limits
   nidps/
     models.py            connection record, field validation
-    traffic.py           imaginary campus, 8 traffic sets, Attack Lab
+    traffic.py           imaginary campus, 9 traffic sets, Attack Lab
     importer.py          CSV import and export
     rules.py             rule descriptions and settings
-    detector.py          the five detection rules
+    detector.py          the six detection rules
     firewall.py          block list and service shield
     pipeline.py          one record in, one decision out
     replay.py            plays traffic, creates alerts
+    battle.py            class battle: players, score, shared replay
+    qr.py                QR code generator
     evaluation.py        compares alerts with the truth
     auth.py              accounts, lockout, sessions, roles
     audit.py             sealed security log
@@ -134,39 +142,41 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
     gate.js              setup and sign-in
     map.js               live map and timeline
     lab.js, tour.js      Attack Lab, guided demo
+    battle.js            class battle on the projector
+    join.html, join.js   class battle on the phone
     report.js            printable incident report
   data/samples/          example CSV files
   data/private/          created on first run: accounts, log, key
-  tests/                 56 automated tests
+  tests/                 67 automated tests
   docs/                  this document, test results, screenshots</pre>
 <p>Never hand in or share <code>data/private/</code>. Delete it before you zip the project.</p>
 
 <h2>8. Test results and evaluation</h2>
-<p>All 56 automated tests pass: normal use, attacks, exact limits, and failures. Each has an expected and an actual result in <code>TEST_RESULTS.md</code>.</p>
-<table><thead><tr><th>Measure, default rules, all 8 traffic sets</th><th>Result</th></tr></thead><tbody>
-<tr><td>Attacks caught</td><td>9 of 10</td></tr>
-<tr><td>Harmless sources wrongly flagged</td><td>1 of 76</td></tr>
-<tr><td>Attack connections let through, blocking off and on</td><td>2,060 and 241</td></tr>
-<tr><td>Normal connections stopped by mistake or as a side effect</td><td>29 of 2,784</td></tr></tbody></table>
+<p>All 67 automated tests pass: normal use, attacks, exact limits, and failures. Each has an expected and an actual result in <code>TEST_RESULTS.md</code>.</p>
+<table><thead><tr><th>Measure, default rules, all 9 traffic sets</th><th>Result</th></tr></thead><tbody>
+<tr><td>Attacks caught</td><td>10 of 11</td></tr>
+<tr><td>Harmless sources wrongly flagged</td><td>1 of 86</td></tr>
+<tr><td>Attack connections let through, blocking off and on</td><td>2,070 and 246</td></tr>
+<tr><td>Normal connections stopped by mistake or as a side effect</td><td>29 of 3,257</td></tr></tbody></table>
 <h3>Limitations</h3>
-<p>The traffic was written for this project, so these results show that the rules behave as designed. They do not predict accuracy on a real network. A scan with one port every 58 seconds escapes. A user who fails eight times is blocked. During a flood, genuine first-time visitors are turned away. A person who can read the files in <code>data/private/</code> could also read the log key. On one computer, the connection to the browser is not encrypted, because it never leaves the machine. Online, the hosting service encrypts it. This is a teaching prototype, not a product.</p>
+<p>The traffic was written for this project, so these results show that the rules behave as designed. They do not predict accuracy on a real network. A scan with one port every 58 seconds escapes, unless it touches the decoy. A user who fails eight times is blocked. During a flood, genuine first-time visitors are turned away. A person who can read the files in <code>data/private/</code> could also read the log key. On one computer, the connection to the browser is not encrypted, because it never leaves the machine. Online, the hosting service encrypts it. This is a teaching prototype, not a product.</p>
 <h3>Ethics</h3>
 <p>Only made-up machines and addresses reserved for private use or documentation appear. The program contains no code that scans or captures traffic, or sends any to another machine.</p>
 
 <h2>9. Professor's requirements</h2>
 <table><thead><tr><th>Requirement</th><th>Where it is met</th><th>Status</th></tr></thead><tbody>
-<tr><td>Import or capture traffic metadata</td><td>CSV import, 8 generated sets</td><td>Done</td></tr>
-<tr><td>Detect at least two patterns</td><td>Five rules</td><td>Done</td></tr>
+<tr><td>Import or capture traffic metadata</td><td>CSV import, 9 generated sets</td><td>Done</td></tr>
+<tr><td>Detect at least two patterns</td><td>Six rules</td><td>Done</td></tr>
 <tr><td>Alerts with time, source, destination, reason</td><td>Alert panel, CSV export, log</td><td>Done</td></tr>
 <tr><td>Simulated firewall response</td><td>Block and shield</td><td>Done</td></tr>
 <tr><td>Dashboard, normal versus suspicious evaluation</td><td>Live replay, Evaluation and Report pages</td><td>Done</td></tr>
-<tr><td>3 assets, 3 threats, vulnerabilities</td><td>Section 5: 6 assets, 7 threats</td><td>Done</td></tr>
-<tr><td>3 security mechanisms, justified</td><td>Section 6: 7 mechanisms</td><td>Done</td></tr>
+<tr><td>3 assets, 3 threats, vulnerabilities</td><td>Section 5: 6 assets, 9 threats</td><td>Done</td></tr>
+<tr><td>3 security mechanisms, justified</td><td>Section 6: 8 mechanisms</td><td>Done</td></tr>
 <tr><td>Logging without secrets</td><td>Tests L5 and W8</td><td>Done</td></tr>
-<tr><td>Normal, attack and boundary tests</td><td>56 tests</td><td>Done</td></tr>
+<tr><td>Normal, attack and boundary tests</td><td>67 tests</td><td>Done</td></tr>
 <tr><td>Architecture and data-flow diagrams</td><td>Sections 2 and 3</td><td>Done</td></tr>
 <tr><td>One option only</td><td>Option 2. Sign-in only protects the tool.</td><td>Done</td></tr>
-<tr><td>Project report in Word or PDF</td><td>Can be built from this document</td><td>To do</td></tr>
+<tr><td>Project report in Word or PDF</td><td>Written as a separate document</td><td>Done</td></tr>
 <tr><td>Presentation and live demonstration</td><td>The guided demo is built in</td><td>To do</td></tr>
 </tbody></table>
 </body></html>
