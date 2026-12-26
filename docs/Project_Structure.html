@@ -10,9 +10,17 @@ svg{width:100%;height:auto;display:block;break-inside:avoid;margin:4pt 0 6pt}fig
 img{width:100%;border:1px solid #d5dbe3}
 svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-weight:650}svg .m{fill:#566273;font-size:11.5px}
 .box{fill:#fff;stroke:#17212f;stroke-width:1.5}.store{fill:#f3f5f8;stroke:#17212f;stroke-width:1.5}.ln{stroke:#17212f;stroke-width:1.5;fill:none;marker-end:url(#a)}.tb{stroke:#d03b3b;stroke-width:1.5;stroke-dasharray:6 5;fill:none}.r{fill:#b02a2a!important}
+.info{margin:8pt 0 14pt;font-size:10.5pt}.info th{width:34mm;border-bottom:1px solid #d5dbe3}
 </style></head><body>
 <h1>Attack Replay Theatre</h1>
-<p class="sub">Network Intrusion Detection and Prevention Simulator. Project structure, Information Security PBL, Option 2.</p>
+<p class="sub">Network Intrusion Detection and Prevention Simulator</p>
+<table class="info"><tbody>
+<tr><th>Project name</th><td>Attack Replay Theatre: Network Intrusion Detection and Prevention Simulator</td></tr>
+<tr><th>Course</th><td>Information Security, project-based learning (PBL)</td></tr>
+<tr><th>Instructor</th><td>Ma'am Attia Ashraf</td></tr>
+<tr><th>Group members</th><td>Abdullah Ali (48)<br>Ali Shahnawaz Awan (38)<br>Abdullah Faheem (30)<br>Hamid Rauf</td></tr>
+<tr><th>Document</th><td>Project structure, December 2026</td></tr>
+</tbody></table>
 
 <h2>1. The project in short</h2>
 <p><b>Problem.</b> A small campus network needs to notice hostile connection patterns early, stop them, and be able to prove later what happened.</p>
@@ -101,8 +109,8 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
 <tr><td>T9 Misuse of a class battle (A4, A6)</td><td>Players have no account</td><td>Access to rules or log, disruption</td><td>Random join code, separate player cookie without rights, player and attack limits, removal by the host</td><td>K2 to K7</td></tr>
 </tbody></table>
 
-<h2>6. Security mechanisms and why they were chosen</h2>
-<p>The professor asks for at least three. The prototype has eight.</p>
+<h2 style="break-before:page">6. Security mechanisms and why they were chosen</h2>
+<p>The prototype has eight security mechanisms.</p>
 <table><thead><tr><th>Mechanism</th><th>How</th><th>Why</th></tr></thead><tbody>
 <tr><td>IDS rules</td><td>Sliding time windows</td><td>Every decision can be explained, unlike a trained model</td></tr>
 <tr><td>Simulated firewall</td><td>Timed block, growing with each offence, plus shield</td><td>A permanent block would punish mistakes for ever</td></tr>
@@ -163,20 +171,4 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
 <h3>Ethics</h3>
 <p>Only made-up machines and addresses reserved for private use or documentation appear. The program contains no code that scans or captures traffic, or sends any to another machine.</p>
 
-<h2>9. Professor's requirements</h2>
-<table><thead><tr><th>Requirement</th><th>Where it is met</th><th>Status</th></tr></thead><tbody>
-<tr><td>Import or capture traffic metadata</td><td>CSV import, 9 generated sets</td><td>Done</td></tr>
-<tr><td>Detect at least two patterns</td><td>Six rules</td><td>Done</td></tr>
-<tr><td>Alerts with time, source, destination, reason</td><td>Alert panel, CSV export, log</td><td>Done</td></tr>
-<tr><td>Simulated firewall response</td><td>Block and shield</td><td>Done</td></tr>
-<tr><td>Dashboard, normal versus suspicious evaluation</td><td>Live replay, Evaluation and Report pages</td><td>Done</td></tr>
-<tr><td>3 assets, 3 threats, vulnerabilities</td><td>Section 5: 6 assets, 9 threats</td><td>Done</td></tr>
-<tr><td>3 security mechanisms, justified</td><td>Section 6: 8 mechanisms</td><td>Done</td></tr>
-<tr><td>Logging without secrets</td><td>Tests L5 and W8</td><td>Done</td></tr>
-<tr><td>Normal, attack and boundary tests</td><td>67 tests</td><td>Done</td></tr>
-<tr><td>Architecture and data-flow diagrams</td><td>Sections 2 and 3</td><td>Done</td></tr>
-<tr><td>One option only</td><td>Option 2. Sign-in only protects the tool.</td><td>Done</td></tr>
-<tr><td>Project report in Word or PDF</td><td>Written as a separate document</td><td>Done</td></tr>
-<tr><td>Presentation and live demonstration</td><td>The guided demo is built in</td><td>To do</td></tr>
-</tbody></table>
 </body></html>
