@@ -1,5 +1,11 @@
 // Draws the live network map and the timeline. No data leaves this page.
-const C = { ok: '#2a78d6', bad: '#b86200', stop: '#d03b3b', ink: '#17212f', muted: '#566273', line: '#d5dbe3', soft: '#f6f8fa' };
+import { onTheme } from '/common.js';
+
+const C = {};
+onTheme(() => {                 // the canvas uses the same colours as the page
+  const css = getComputedStyle(document.documentElement);
+  for (const k of ['ok', 'bad', 'stop', 'ink', 'muted', 'line', 'surface', 'wall']) C[k] = css.getPropertyValue('--' + k).trim();
+});
 const FONT = '"Segoe UI", system-ui, sans-serif';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LIFE = 1000;           // milliseconds a dot travels
@@ -108,7 +114,7 @@ export class NetworkMap {
 
     // the wall flashes when it stops something
     const heat = Math.max(0, 1 - (now - this.wallHit) / 350);
-    ctx.fillStyle = C.ink; ctx.fillRect(L.wall - 5, L.top - 6, 10, L.bottom - L.top + 6);
+    ctx.fillStyle = C.wall; ctx.fillRect(L.wall - 5, L.top - 6, 10, L.bottom - L.top + 6);
     if (heat) { ctx.globalAlpha = heat; ctx.fillStyle = C.stop; ctx.fillRect(L.wall - 7, L.top - 6, 14, L.bottom - L.top + 6); ctx.globalAlpha = 1; }
 
     this.dots = this.dots.filter(d => now - d.at < LIFE + 450);
@@ -140,7 +146,7 @@ export class NetworkMap {
     const x = p.x + (q.x - p.x) * k, y = p.y + (q.y - p.y) * k;
     ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7);
     if (d.outcome === 'OK') { ctx.fillStyle = C.ok; ctx.fill(); }
-    else { ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = C.bad; ctx.lineWidth = 2.5; ctx.stroke(); }
+    else { ctx.fillStyle = C.surface; ctx.fill(); ctx.strokeStyle = C.bad; ctx.lineWidth = 2.5; ctx.stroke(); }
   }
 
   drawNode(ctx, id, p, now, L, small) {
@@ -151,7 +157,7 @@ export class NetworkMap {
       ctx.beginPath(); ctx.arc(p.x, p.y, 11 + age * 26, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     }
     const server = this.hosts[id]?.zone === 'server';
-    ctx.fillStyle = block ? C.stop : '#fff'; ctx.strokeStyle = block || shield ? C.stop : C.ink; ctx.lineWidth = 2.5;
+    ctx.fillStyle = block ? C.stop : C.surface; ctx.strokeStyle = block || shield ? C.stop : C.ink; ctx.lineWidth = 2.5;
     ctx.beginPath();
     if (server) ctx.rect(p.x - 9, p.y - 9, 18, 18); else ctx.arc(p.x, p.y, 9, 0, 7);
     ctx.fill(); ctx.stroke();
@@ -162,7 +168,7 @@ export class NetworkMap {
     ctx.textAlign = rightSide ? 'left' : 'right';
     ctx.fillStyle = C.ink; ctx.font = `600 ${small ? 11 : 13}px ${FONT}`;
     ctx.fillText(name, x, p.y - 8);
-    const status = block ? `Blocked, ${block.left} s left` : shield ? `Shielded, ${shield.left} s left` : ip;
+    const status = block ? (block.left === null ? 'Blocked' : `Blocked, ${block.left} s left`) : shield ? `Shielded, ${shield.left} s left` : ip;
     ctx.fillStyle = block || shield ? C.stop : C.muted;
     ctx.font = `${block || shield ? 600 : 400} ${small ? 10 : 12}px ${FONT}`;
     ctx.fillText(status, x, p.y + 8);

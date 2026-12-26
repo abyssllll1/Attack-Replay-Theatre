@@ -13,7 +13,7 @@ from .rules import RULES
 from .traffic import SCENARIOS, generate
 
 
-def _unit(flow: Flow):
+def attack_unit(flow: Flow):
     return (flow.label,) if flow.label == "syn_flood" else (flow.label, flow.src)
 
 
@@ -29,7 +29,7 @@ def score(flows: list[Flow], settings: dict, mode: str = IPS) -> dict:
             normal_total += 1
             normal_dropped += bool(decision.dropped)
         else:
-            attacks.add(_unit(flow))
+            attacks.add(attack_unit(flow))
             attack_total += 1
             attack_passed += not decision.dropped
         for hit, _ in decision.hits:
@@ -37,7 +37,7 @@ def score(flows: list[Flow], settings: dict, mode: str = IPS) -> dict:
             if truth.label == NORMAL:
                 false_alarms.setdefault(truth.src, hit.rule)
             else:
-                caught.setdefault(_unit(truth), hit.rule)
+                caught.setdefault(attack_unit(truth), hit.rule)
     tp, fp = len(caught), len(false_alarms)
     return {"tp": tp, "fn": len(attacks) - tp, "fp": fp, "tn": len(benign) - fp,
             "attack_total": attack_total, "attack_passed": attack_passed,

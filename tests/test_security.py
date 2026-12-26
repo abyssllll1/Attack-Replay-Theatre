@@ -155,6 +155,17 @@ class Accounts(Case):
         steps.append("signed in" if self.auth.login("admin", ADMIN_PW) else "")
         self.same(steps, ["refused", "locked", "still locked", "signed in"], ", ".join(steps))
 
+    def test_feedback(self):
+        """Message after a wrong password, for a real and an invented username"""
+        self.case("S5", "Failure", "asks to try again, shows tries left, same text for both")
+        texts = []
+        for name in ("admin", "nobody"):
+            try:
+                self.auth.login(name, "wrong-password")
+            except AuthError as err:
+                texts.append(str(err))
+        self.same((texts[0] == texts[1], "4 tries left" in texts[0]), (True, True), texts[0])
+
     def test_expiry(self):
         """Session left idle for 30 minutes, then one second longer"""
         self.case("S3", "Boundary", "valid, then ended")
@@ -258,6 +269,19 @@ class Web(Case):
         self.same((state["alerts"][0]["rule"], state["status"], {"ALERT", "BLOCK"} <= events,
                    self.server.app.audit.verify()["ok"]), ("port_scan", "finished", True, True),
                   f"alert at {state['alerts'][0]['time']}, {state['totals']['blocked']} blocked, log intact")
+
+    def test_lab(self):
+        """Launch an Attack Lab attack through the web interface"""
+        self.case("W9", "Attack", "caught, and the result appears only at the end")
+        attack = {"kind": "repeated_attempts", "target": "10.10.0.20", "count": 30, "gap": 1}
+        self.request("POST", "/api/replay", {"action": "attack", "mode": "ips", "attack": attack}, self.analyst)
+        def state():
+            return json.loads(self.request("GET", "/api/state", None, self.analyst)[1])["results"]
+        early = state()
+        self.server.app.replay.advance(1000)
+        one = state()["attackers"][0]
+        self.same((early, one["rule"], one["passed"]), (None, "repeated_attempts", 6),
+                  f"no early result, then caught after {one['caught_after']} s")
 
     def test_no_secrets(self):
         """Search the finished log for passwords and session codes"""

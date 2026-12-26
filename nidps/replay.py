@@ -5,10 +5,11 @@ import threading
 import time
 
 from .audit import AuditLog
+from .evaluation import attack_unit
 from .models import NORMAL, Flow, ValidationError, iso
 from .pipeline import IDS, IPS, Pipeline
 from .rules import RULES
-from .traffic import HOSTS
+from .traffic import HOSTS, explain_escape
 
 SPEEDS = (1, 2, 5, 10, 20, 40, 100)
 BUCKETS = 120
@@ -39,10 +40,13 @@ class Replay:
         self.labelled = bool(flows) and all(f.label for f in flows)
         self.totals = {"seen": 0, "blocked": 0, "attack_passed": 0, "attack_blocked": 0,
                        "normal_blocked": 0}
+        self.attack = None                 # set for Attack Lab replays
+        self.attackers: dict[tuple, dict] = {}
         self.buckets = [[0, 0, 0] for _ in range(BUCKETS)]     # normal, suspicious, blocked
 
     # ---- controls ----------------------------------------------------------
-    def play(self, flows: list[Flow], title: str, mode: str, speed: int, user: str):
+    def play(self, flows: list[Flow], title: str, mode: str, speed: int, user: str,
+             attack: dict | None = None):
         if mode not in (IDS, IPS) or speed not in SPEEDS:
             raise ValidationError("unknown mode or speed")
         with self.lock:
@@ -52,6 +56,7 @@ class Replay:
             self._reset(flows, title, mode, speed)
             self.status = "running"
             self.user = user
+            self.attack = attack
             self.audit.write("REPLAY_START", "STARTED", user, traffic=title, mode=mode,
                              records=len(flows))
             threading.Thread(target=self._run, args=(self.run_id,), daemon=True).start()
@@ -103,6 +108,8 @@ class Replay:
             self.totals["attack_blocked" if hostile else "normal_blocked"] += flow.label is not None
         elif hostile:
             self.totals["attack_passed"] += 1
+        if hostile:
+            self._track(flow, decision)
         verdict = "blocked" if decision.dropped else "alert" if decision.hits else "passed"
         spread = max(self.end - self.start, 0.001)
         bucket = self.buckets[min(int((flow.ts - self.start) / spread * BUCKETS), BUCKETS - 1)]
@@ -110,6 +117,27 @@ class Replay:
         self.feed.append((flow.src, flow.dst, flow.dport, flow.outcome, verdict))
         for hit, response in decision.hits:
             self._alert(hit, response)
+
+    def _track(self, flow, decision):
+        """Per attacker: when it was noticed and how much got through. Uses the
+        truth labels, so it feeds the report only, never the detector."""
+        one = self.attackers.setdefault(attack_unit(flow), {
+            "kind": flow.label, "src": "many sources" if flow.label == "syn_flood" else flow.src,
+            "first": flow.ts, "caught_after": None, "rule": None, "passed": 0, "stopped": 0})
+        one["stopped" if decision.dropped else "passed"] += 1
+        if decision.hits and one["rule"] is None:
+            one["caught_after"] = round(flow.ts - one["first"], 1)
+            one["rule"] = decision.hits[0][0].rule
+
+    def _results(self) -> dict | None:
+        """Shown once the replay is over, so the ending is not given away."""
+        if self.status not in ("finished", "stopped"):
+            return None
+        rows = [{**{k: v for k, v in a.items() if k != "first"}, "title": RULES[a["kind"]]["title"],
+                 "time": iso(a["first"])} for a in self.attackers.values()]
+        escaped = self.attack and rows and rows[0]["rule"] is None and self.status == "finished"
+        return {"attackers": rows,
+                "why_escaped": explain_escape(self.attack, self.pipeline.settings) if escaped else None}
 
     def _alert(self, hit, response):
         info = RULES[hit.rule]
@@ -129,6 +157,7 @@ class Replay:
             outcome = "BLOCKED"
         alert = {"id": len(self.alerts) + 1, "rule": hit.rule, "title": info["title"],
                  "severity": info["severity"], "unit": info["unit"], "meaning": info["meaning"],
+                 "technique": info["technique"], "advice": info["advice"],
                  "time": iso(hit.ts), "offset": round(hit.ts - self.start, 1),
                  "src": hit.src, "dst": hit.dst, "port": hit.dport,
                  "src_name": HOSTS.get(hit.src, {}).get("name"),
@@ -193,5 +222,5 @@ class Replay:
                             "left": round(b["until"] - self.now)} for b in fw.blocks.values()],
                 "shields": [{**{k: s[k] for k in ("dst", "port", "dropped")},
                              "left": round(s["until"] - self.now)} for s in fw.shields.values()],
-                "buckets": self.buckets,
+                "buckets": self.buckets, "attack": self.attack, "results": self._results(),
             }

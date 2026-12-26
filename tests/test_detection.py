@@ -2,7 +2,9 @@ import unittest
 
 from base import ATTACKER, OTHER, SERVER, Case, flow, run, settings
 from nidps.models import AUTH_FAIL, HALF_OPEN, OK, REJECTED
-from nidps.traffic import DNS, HOSTS, MONITOR, generate
+from nidps.traffic import (DNS, HOSTS, MONITOR, explain_escape, generate, generate_attack,
+                           validate_attack)
+from nidps.models import ValidationError
 from nidps.evaluation import score
 from dataclasses import replace
 
@@ -158,6 +160,57 @@ class Boundaries(Case):
         a = [(h.rule, h.ts, h.src) for h in run(flows)[2]]
         b = [(h.rule, h.ts, h.src) for h in run([replace(f, label=None) for f in flows])[2]]
         self.same(a == b and len(a) == 4, True, f"identical, {len(a)} alerts each")
+
+
+class Lab(Case):
+    def attack(self, kind, count, gap):
+        return validate_attack({"kind": kind, "target": SERVER, "count": count, "gap": gap})
+
+    def caught(self, attack):
+        return score(generate_attack(attack), settings())["tp"] == 1
+
+    def test_lab_pair(self):
+        """Attack Lab: a fast port scan, then one with 58 s between ports"""
+        self.case("C1", "Attack", "caught, then escaped")
+        got = [self.caught(self.attack("port_scan", 25, gap)) for gap in (.3, 58)]
+        self.same(got, [True, False], ", then ".join("caught" if g else "escaped" for g in got))
+
+    def test_lab_reason(self):
+        """Attack Lab: the explanation of an escape names the right numbers"""
+        self.case("C2", "Boundary", "slow scan rule saw 11, the limit is 12")
+        text = explain_escape(self.attack("port_scan", 25, 58), settings())
+        self.same("in 600 seconds was 11, and the limit is 12" in text, True, text)
+
+    def test_lab_consistent(self):
+        """Attack Lab: 36 attacks, comparing each result with the calculated limit"""
+        self.case("C3", "Boundary", "all results agree with the calculation")
+        wrong, total = [], 0
+        for kind, counts, gaps in (("port_scan", (5, 12, 25), (.3, 20, 58)),
+                                   ("repeated_attempts", (5, 6, 30), (1, 5.9, 7)),
+                                   ("host_sweep", (5, 6, 10), (.5, 3.9, 5)),
+                                   ("syn_flood", (79, 80, 300), (.01, .06, .07))):
+            for count in counts:
+                for gap in gaps:
+                    a, total = self.attack(kind, count, gap), total + 1
+                    rules = ("port_scan", "slow_scan") if kind == "port_scan" else (kind,)
+                    cfg = settings()
+                    due = any(count >= cfg[r]["threshold"] and (cfg[r]["threshold"] - 1) * gap
+                              < cfg[r]["window"] for r in rules)
+                    if self.caught(a) != due:
+                        wrong.append((kind, count, gap))
+        self.same(wrong, [], f"{total} of {total} agree")
+
+    def test_lab_limits(self):
+        """Attack Lab: unknown attack, outside target, 9,999 ports, gap of 0"""
+        self.case("C4", "Failure", "all four refused")
+        good = {"kind": "port_scan", "target": SERVER, "count": 5, "gap": 1}
+        refused = 0
+        for change in ({"kind": "worm"}, {"target": "8.8.8.8"}, {"count": 9999}, {"gap": 0}):
+            try:
+                validate_attack({**good, **change})
+            except ValidationError:
+                refused += 1
+        self.same(refused, 4, f"{refused} of 4 refused")
 
 
 if __name__ == "__main__":

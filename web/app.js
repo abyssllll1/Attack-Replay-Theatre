@@ -1,65 +1,27 @@
+import { $, api, el, guarded, hms, onTheme, toast, whenSignedOut } from '/common.js';
+import { initGate } from '/gate.js';
+import { initLab, labVerdict } from '/lab.js';
 import { NetworkMap, drawTimeline } from '/map.js';
+import { showReport } from '/report.js';
+import { initTour } from '/tour.js';
 
-const $ = id => document.getElementById(id);
-const PAGES = ['live', 'evaluation', 'rules', 'log'];
+const PAGES = ['live', 'lab', 'evaluation', 'report', 'rules', 'log'];
 let me = null, info = null, map = null, state = null;
 let alerts = [], cursor = { run: 0, flow: 0, alert: 0 }, chosen = null, follow = true;
-let polling = null, toastTimer = null;
+let polling = null, pendingResult = null;
 
-// Text is always set with textContent, so data can never become markup.
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (k === 'class') node.className = v;
-    else if (k in node && k !== 'list') node[k] = v;
-    else node.setAttribute(k, v);
-  }
-  node.append(...children.filter(c => c !== null && c !== undefined));
-  return node;
-}
-
-async function api(path, body, raw) {
-  let res;
-  try {
-    res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'X-NIDPS': '1' }, body: raw ? body : JSON.stringify(body) });
-  } catch { throw new Error('The simulator is not responding. Is its window still open?'); }
-  const data = await res.json();
-  if (!res.ok) {
-    if (res.status === 401 && me) location.reload();
-    throw new Error(data.error);
-  }
-  return data;
-}
-
-function toast(text) {
-  $('toast').textContent = text;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 6000);
-}
-const guarded = fn => async (...args) => { try { await fn(...args); } catch (e) { toast(e.message); } };
 const isAdmin = () => me.role === 'admin';
-const hms = time => time.slice(11, 19);
+whenSignedOut(() => { if (me) location.reload(); });
 
 // ---- start and sign in -------------------------------------------------------
-function gateForm(id, path, done) {
-  $(id).addEventListener('submit', async e => {
-    e.preventDefault();
-    const form = e.target, button = form.querySelector('button'), error = form.querySelector('.error');
-    error.textContent = ''; button.disabled = true;
-    try { await api(path, Object.fromEntries(new FormData(form))); form.reset(); await done(); }
-    catch (err) { error.textContent = err.message; }
-    button.disabled = false;
-  });
-}
-gateForm('setup-form', '/api/setup', start);
-gateForm('login-form', '/api/login', start);
+initGate(start);
 $('logout').onclick = guarded(async () => { await api('/api/logout', {}); location.reload(); });
 
 async function start() {
   const session = await api('/api/session');
-  $('page-setup').hidden = !session.setup_needed;
-  $('page-login').hidden = session.setup_needed || !!session.user;
+  $('gate').hidden = !!session.user;
+  $('setup-form').hidden = !session.setup_needed;
+  $('login-form').hidden = session.setup_needed;
   if (!session.user) return;
   me = session;
   info = await api('/api/info');
@@ -73,6 +35,8 @@ async function start() {
   map.setHosts(info.hosts);
   pickScenario();
   showDetail();
+  initLab(info, () => { location.hash = '#live'; poll(); });
+  initTour(isAdmin(), { play: playScenario, open: page => { location.hash = '#' + page; }, tamper: tamperDemo }, guarded);
   route();
   poll();
 }
@@ -82,6 +46,8 @@ function route() {
   const page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'live';
   for (const p of PAGES) $('page-' + p).hidden = p !== page;
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  if (page === 'live' && state) requestAnimationFrame(() => drawTimeline($('timeline'), state, alerts));
+  if (page === 'report') showReport(state, alerts, info, me.user);
   if (page === 'evaluation') guarded(showEvaluation)();
   if (page === 'rules') guarded(showRules)();
   if (page === 'log') guarded(showLog)();
@@ -95,11 +61,18 @@ function pickScenario() {
   $('speed').value = s.speed;
 }
 $('scenario').onchange = pickScenario;
-$('play').onclick = guarded(async () => {
-  await api('/api/replay', { action: 'start', scenario: $('scenario').value, speed: +$('speed').value,
-    mode: document.querySelector('input[name=mode]:checked').value });
+const setMode = mode => { document.querySelector(`input[name=mode][value=${mode}]`).checked = true; };
+async function playScenario(scenario, mode, speed) {
+  $('scenario').value = scenario;
+  pickScenario();
+  setMode(mode);
+  $('speed').value = speed;
+  location.hash = '#live';
+  await api('/api/replay', { action: 'start', scenario, speed, mode });
   poll();
-});
+}
+$('play').onclick = guarded(() => playScenario($('scenario').value,
+  document.querySelector('input[name=mode]:checked').value, +$('speed').value));
 $('pause').onclick = guarded(async () => { await api('/api/replay', { action: state.status === 'paused' ? 'resume' : 'pause' }); poll(); });
 $('stop').onclick = guarded(async () => { await api('/api/replay', { action: 'stop' }); poll(); });
 $('speed').onchange = guarded(async () => {
@@ -132,7 +105,11 @@ async function poll() {
 
 function update(s) {
   const fresh = s.run !== cursor.run;
-  if (fresh) { alerts = []; chosen = null; follow = true; map.reset(); }
+  if (fresh) {
+    alerts = []; chosen = null; follow = true; map.reset();
+    if (s.run) { $('speed').value = s.speed; setMode(s.mode); }
+  }
+  const ended = s.results && (fresh || !state?.results);
   const joined = fresh && cursor.run === 0 && s.status !== 'running';
   state = s;
   cursor = { run: s.run, flow: s.flow_cursor, alert: s.alert_count };
@@ -147,17 +124,39 @@ function update(s) {
   $('through-box').hidden = s.run > 0 && !s.labelled;      // unknown without labels
   $('clock').textContent = s.clock ? hms(s.clock) : '--:--:--';
   $('status').textContent = { idle: 'Ready', running: s.mode === 'ips' ? 'Detecting and blocking' : 'Detecting only', paused: 'Paused', finished: 'Finished', stopped: 'Stopped' }[s.status];
-  $('play').textContent = s.run ? 'Play again' : 'Play';
   $('pause').disabled = $('stop').disabled = !active;
   $('pause').textContent = s.status === 'paused' ? 'Resume' : 'Pause';
   drawTimeline($('timeline'), s, alerts);
   showBlocks(s);
+  if (s.attack && !s.results && fresh) $('watch').textContent = 'Your attack is hidden among normal traffic. Will it be noticed?';
+  if (ended) showOutcome(s);
+  if (ended && location.hash === '#report') showReport(state, alerts, info, me.user);
   if (fresh || s.alerts.length) {
     if (follow && alerts.length) chosen = alerts.at(-1).id;
     showAlerts(); showDetail();
   }
 }
-addEventListener('resize', () => state && drawTimeline($('timeline'), state, alerts));
+const redraw = () => state && drawTimeline($('timeline'), state, alerts);
+addEventListener('resize', redraw);
+onTheme(redraw);
+
+// One line under the controls that says how the replay ended.
+function showOutcome(s) {
+  const lab = labVerdict(s), rows = s.results.attackers, caught = rows.filter(a => a.rule).length;
+  let good = true, text;
+  if (s.status === 'stopped') text = 'Stopped early. The report covers the part that was played.';
+  else if (lab) { good = lab.caught; text = lab.text + (lab.right === null ? '' : lab.right ? ' You guessed right.' : ' You guessed wrong.'); }
+  else if (!s.labelled) text = `Finished with ${alerts.length} alerts.`;
+  else if (!rows.length) { good = !alerts.length; text = good ? 'Finished. No attack was present and nothing was flagged.' : 'Finished. No attack was present, so these alerts are false alarms.'; }
+  else {
+    good = caught === rows.length;
+    const through = rows.reduce((n, a) => n + a.passed, 0), stopped = rows.reduce((n, a) => n + a.stopped, 0);
+    text = `Finished. ${caught} of ${rows.length} attacks detected, ${stopped} attack connections stopped, ${through} let through.`;
+  }
+  $('watch').replaceChildren(el('div', { class: 'outcome' + (good ? '' : ' bad') }, el('span', {}, text),
+    lab ? el('a', { class: 'button small', href: '#lab' }, 'Try another attack') : null,
+    el('a', { class: 'button small', href: '#report' }, 'Open report')));
+}
 
 function showBlocks(s) {
   $('blocks-panel').hidden = !s.blocks.length && !s.shields.length;
@@ -198,10 +197,12 @@ function showDetail() {
     el('div', {}, el('span', { class: 'empty' }, what),
       el('ul', { class: 'chips' }, ...a.evidence.map(e => el('li', { class: e.outcome === 'OK' ? 'ok' : '', title: `${e.time}  ${e.src} to ${e.dst}:${e.port}  ${e.outcome}` }, String(chip(e)))))),
     el('p', {}, a.meaning),
+    el('p', {}, el('b', {}, 'Next step: '), a.advice),
     el('dl', { class: 'facts' },
       el('dt', {}, 'Time'), el('dd', {}, a.time.replace('T', ' ').replace('Z', ' UTC, simulated')),
       el('dt', {}, 'Source'), el('dd', {}, a.src_name ? `${a.src} (${a.src_name})` : a.src),
-      el('dt', {}, 'Destination'), el('dd', {}, (a.dst_name ? `${a.dst} (${a.dst_name})` : a.dst) + (a.port ? `, port ${a.port}` : ''))),
+      el('dt', {}, 'Destination'), el('dd', {}, (a.dst_name ? `${a.dst} (${a.dst_name})` : a.dst) + (a.port ? `, port ${a.port}` : '')),
+      el('dt', {}, 'ATT&CK'), el('dd', {}, a.technique)),
     canBlock ? el('div', {}, el('button', { class: 'small', onclick: guarded(async () => { await api('/api/firewall', { action: 'block', src: a.src }); poll(); }) }, 'Block this source')) : '');
 }
 
@@ -241,11 +242,11 @@ async function showTuning() {
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', title + ': ' + t.points.map(p => `limit ${p.threshold}, ${p[key]}`).join('; '));
     add('text', { x: 0, y: 14, class: 'title' }, title);
-    add('line', { x1: 0, x2: W, y1: base, y2: base, stroke: '#d5dbe3' });
+    add('line', { x1: 0, x2: W, y1: base, y2: base, stroke: 'var(--line)' });
     const step = W / t.points.length;
     t.points.forEach((p, i) => {
       const x = i * step + step / 2, h = max ? p[key] / max * 92 : 0, current = p.threshold === t.current;
-      if (current) add('rect', { x: x - step / 2 + 4, y: 24, width: step - 8, height: H - 24, fill: '#edf0f4', rx: 4 });
+      if (current) add('rect', { x: x - step / 2 + 4, y: 24, width: step - 8, height: H - 24, fill: 'var(--page)', rx: 4 });
       if (h) add('path', { d: `M${x - 12} ${base}V${base - h + 4}q0-4 4-4h16q4 0 4 4V${base}z`, fill: color });
       add('text', { x, y: base - h - 6, 'text-anchor': 'middle', class: 'value' }, p[key]);
       add('text', { x, y: base + 18, 'text-anchor': 'middle' }, current ? `${p.threshold} (now)` : p.threshold);
@@ -257,8 +258,8 @@ async function showTuning() {
     return svg;
   };
   $('tune-charts').replaceChildren(
-    columns('Attacks caught, by limit', 'caught', now.attacks, '#2a78d6'),
-    columns('False alarms, by limit', 'false_alarms', Math.max(4, ...t.points.map(p => p.false_alarms)), '#d03b3b'));
+    columns('Attacks caught, by limit', 'caught', now.attacks, 'var(--ok)'),
+    columns('False alarms, by limit', 'false_alarms', Math.max(4, ...t.points.map(p => p.false_alarms)), 'var(--stop)'));
 }
 
 // ---- rules ----------------------------------------------------------------------------
@@ -289,25 +290,31 @@ $('rules-form').addEventListener('submit', e => {
 });
 
 // ---- security log -----------------------------------------------------------------------
-async function showLog(resultBox) {
+const resultBox = (ok, ...content) => el('div', { class: 'panel result' + (ok ? '' : ' bad'), role: 'status' }, ...content);
+
+async function tamperDemo() {
+  const r = await api('/api/audit/tamper-demo', {});
+  pendingResult = resultBox(r.result.ok, el('b', {}, r.result.message),
+    el('p', {}, `In a copy of the log, line ${r.line} (${r.event}) was changed from ${r.before} to ${r.after}. The real log was not touched.`));
+  if (location.hash === '#log') await showLog(); else location.hash = '#log';
+}
+
+async function showLog() {
   const body = $('log-body');
   if (!isAdmin()) {
     body.replaceChildren(el('div', { class: 'panel result' }, 'Only the admin may read the security log.'));
     return;
   }
   const { entries } = await api('/api/audit');
-  const box = (ok, ...content) => el('div', { class: 'panel result' + (ok ? '' : ' bad'), role: 'status' }, ...content);
+  const result = pendingResult ?? '';
+  pendingResult = null;
   const describe = e => Object.entries(e.details || {}).filter(([, v]) => v !== null)
     .map(([k, v]) => `${k.replaceAll('_', ' ')}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ');
   body.replaceChildren(
     el('div', { class: 'actions' },
-      el('button', { class: 'main', onclick: guarded(async () => { const r = await api('/api/audit/verify', {}); await showLog(box(r.ok, el('b', {}, r.message))); }) }, 'Check the log'),
-      el('button', { onclick: guarded(async () => {
-        const r = await api('/api/audit/tamper-demo', {});
-        await showLog(box(r.result.ok, el('b', {}, r.result.message),
-          el('p', {}, `In a copy of the log, line ${r.line} (${r.event}) was changed from ${r.before} to ${r.after}. The real log was not touched.`)));
-      }) }, 'Try to tamper with a copy')),
-    resultBox instanceof Node ? resultBox : '',
+      el('button', { class: 'main', onclick: guarded(async () => { const r = await api('/api/audit/verify', {}); pendingResult = resultBox(r.ok, el('b', {}, r.message)); await showLog(); }) }, 'Check the log'),
+      el('button', { onclick: guarded(tamperDemo) }, 'Try to tamper with a copy')),
+    result,
     el('div', { class: 'panel scroll' }, el('table', {},
       el('thead', {}, el('tr', {}, ...['Line', 'Time (UTC)', 'Event', 'Outcome', 'User', 'Details'].map(h => el('th', {}, h)))),
       el('tbody', {}, ...entries.map(e => el('tr', {}, el('td', {}, e.seq ?? ''), el('td', {}, (e.time || '').slice(0, 19).replace('T', ' ')),

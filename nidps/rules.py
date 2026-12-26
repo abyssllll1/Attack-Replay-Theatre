@@ -7,27 +7,38 @@ from pathlib import Path
 
 from .models import ValidationError, clean_int, clean_ip
 
+# "technique" is the closest entry in the public MITRE ATT&CK catalogue.
 RULES = {
     "port_scan": {
         "title": "Port scan", "severity": "high", "unit": "different ports",
         "about": "One source tries many different ports on one machine in a short time.",
-        "meaning": "The source is looking for a service it can attack."},
+        "meaning": "The source is looking for a service it can attack.",
+        "technique": "T1046 Network Service Discovery",
+        "advice": "Close ports that are not needed and check what the scanned machine exposes."},
     "repeated_attempts": {
         "title": "Repeated connection attempts", "severity": "high", "unit": "failed attempts",
         "about": "One source keeps failing on the same service.",
-        "meaning": "Typical of password guessing against a login service."},
+        "meaning": "Typical of password guessing against a login service.",
+        "technique": "T1110 Brute Force",
+        "advice": "Check whether any login succeeded, and require a second factor for remote login."},
     "host_sweep": {
         "title": "Host sweep", "severity": "medium", "unit": "different machines",
         "about": "One source contacts the same port on many machines.",
-        "meaning": "The source is mapping the network, or malware is trying to spread."},
+        "meaning": "The source is mapping the network, or malware is trying to spread.",
+        "technique": "T1018 Remote System Discovery",
+        "advice": "If the source is internal, disconnect that machine and scan it for malware."},
     "slow_scan": {
         "title": "Slow scan", "severity": "medium", "unit": "different ports",
         "about": "A port scan spread over minutes to stay under the fast rule.",
-        "meaning": "A patient attacker is trying not to be noticed."},
+        "meaning": "A patient attacker is trying not to be noticed.",
+        "technique": "T1046 Network Service Discovery",
+        "advice": "Look for the same source in older logs, because patient attackers often return."},
     "syn_flood": {
         "title": "Connection flood", "severity": "critical", "unit": "half-open connections",
         "about": "One service receives a burst of handshakes that never finish.",
-        "meaning": "Someone is trying to exhaust the service so real users cannot connect."},
+        "meaning": "Someone is trying to exhaust the service so real users cannot connect.",
+        "technique": "T1499 Endpoint Denial of Service",
+        "advice": "Turn on SYN cookies and ask the internet provider to filter the traffic."},
 }
 LIMITS = {"threshold": (2, 500), "window": (1, 3600), "block": (10, 86400)}
 

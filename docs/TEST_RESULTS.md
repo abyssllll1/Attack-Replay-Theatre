@@ -1,6 +1,6 @@
 # Test results
 
-Run on 2026-12-25 18:51 with Python 3.13.18. **43 of 43 tests passed.**
+Run on 2026-12-26 09:37 with Python 3.14.6. **49 of 49 tests passed.**
 
 | No. | Type | Test | Expected | Actual | Result |
 |---|---|---|---|---|---|
@@ -28,6 +28,10 @@ Run on 2026-12-25 18:51 with Python 3.13.18. **43 of 43 tests passed.**
 | B7 | Known limit | Scan with one port every 58 s (known weakness) | missed: a false negative | missed, slow_scan from 203.0.113.150 | Pass |
 | B8 | Known limit | Forgetful user fails 8 times (known weakness) | blocked by mistake: a false positive | false alarm for 10.10.1.14 (Repeated connection attempts) | Pass |
 | B9 | Failure | Detector gives the same alerts when the truth labels are removed | identical alerts, so there is no cheating | identical, 4 alerts each | Pass |
+| C1 | Attack | Attack Lab: a fast port scan, then one with 58 s between ports | caught, then escaped | caught, then escaped | Pass |
+| C2 | Boundary | Attack Lab: the explanation of an escape names the right numbers | slow scan rule saw 11, the limit is 12 | Port scan rule: the most it saw in 10 seconds was 1, and the limit is 10 different ports. Slow scan rule: the most it saw in 600 seconds was 11, and the limit is 12 different ports. | Pass |
+| C3 | Boundary | Attack Lab: 36 attacks, comparing each result with the calculated limit | all results agree with the calculation | 36 of 36 agree | Pass |
+| C4 | Failure | Attack Lab: unknown attack, outside target, 9,999 ports, gap of 0 | all four refused | 4 of 4 refused | Pass |
 | I2 | Failure | Rows with a bad address, port, outcome, time, or too few columns | 5 rows refused, the good row accepted | 5 refused, 1 accepted | Pass |
 | I3 | Failure | Traffic from a real public address | refused, lab addresses only | address is outside the lab ranges (private or documentation only) | Pass |
 | I4 | Failure | Empty file, wrong columns, oversized file | all three refused | missing columns; missing columns; file is larger than 2 MB | Pass |
@@ -39,6 +43,7 @@ Run on 2026-12-25 18:51 with Python 3.13.18. **43 of 43 tests passed.**
 | S2 | Boundary | 4 wrong passwords, a 5th, the right one while locked, and after 60 s | refused, locked, still locked, signed in | refused, locked, still locked, signed in | Pass |
 | S3 | Boundary | Session left idle for 30 minutes, then one second longer | valid, then ended | valid, then ended | Pass |
 | S4 | Attack | Run the first-time setup a second time | refused | Setup has already been done. | Pass |
+| S5 | Failure | Message after a wrong password, for a real and an invented username | asks to try again, shows tries left, same text for both | Incorrect username or password. Please try again. 4 tries left before a 60-second lock. | Pass |
 | W1 | Attack | Read the traffic, rules and log without signing in | all refused (401) | [401, 401, 401] | Pass |
 | W2 | Attack | Analyst tries to change rules, unblock, and read the log | all refused (403) and logged | [403, 403, 403], 3 denials in the log | Pass |
 | W3 | Attack | Request forged by another website, and a foreign host name | both refused (403) | [403, 403] | Pass |
@@ -47,6 +52,7 @@ Run on 2026-12-25 18:51 with Python 3.13.18. **43 of 43 tests passed.**
 | W6 | Failure | Broken JSON, a list, and an oversized request | refused (400, 400, 413), server keeps running | [400, 400, 413], still answering | Pass |
 | W7 | Attack | Play a port scan through the web interface and read the alert | alert and block in the dashboard and in an intact log | alert at 2026-01-15T09:00:23.150Z, 40 blocked, log intact | Pass |
 | W8 | Failure | Search the finished log for passwords and session codes | none found | none found | Pass |
+| W9 | Attack | Launch an Attack Lab attack through the web interface | caught, and the result appears only at the end | no early result, then caught after 5.0 s | Pass |
 
 ## Evaluation with the default rules
 

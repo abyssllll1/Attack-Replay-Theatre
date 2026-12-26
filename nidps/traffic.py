@@ -5,12 +5,15 @@ result on every run. Records are created in memory; nothing is transmitted.
 """
 from __future__ import annotations
 
+import math
 import random
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
 
-from .models import (AUTH_FAIL, HALF_OPEN, NORMAL, OK, REJECTED, Flow)
+from .models import (AUTH_FAIL, HALF_OPEN, NORMAL, OK, REJECTED, Flow,
+                     ValidationError, clean_int)
+from .rules import RULES
 
 START = datetime(2026, 1, 15, 9, 0, tzinfo=timezone.utc).timestamp()
 
@@ -208,6 +211,74 @@ SCENARIOS = {
         "Built to defeat the default rules: a scan slow enough to escape, and a forgetful "
         "user who looks like an attacker.", 18, 40, _hard),
 }
+
+
+# ---- Attack Lab: attacks designed by the user ---------------------------------
+LAB_LIMITS = {        # attack: (what is counted, count range, seconds-between range)
+    "port_scan": {"unit": "ports to try", "count": (2, 60), "gap": (0.05, 120)},
+    "repeated_attempts": {"unit": "password guesses", "count": (2, 200), "gap": (0.1, 120)},
+    "host_sweep": {"unit": "machines to contact", "count": (2, len(HOSTS)), "gap": (0.1, 120)},
+    "syn_flood": {"unit": "half-open connections", "count": (10, 2000), "gap": (0.005, 1)},
+}
+LAB_LEAD = 10           # seconds of normal traffic before and after the attack
+
+
+def validate_attack(raw) -> dict:
+    """Check the Attack Lab form. Only imaginary campus servers are targets."""
+    if not isinstance(raw, dict):
+        raise ValidationError("the attack is missing")
+    kind, target = raw.get("kind"), raw.get("target")
+    if not isinstance(kind, str) or kind not in LAB_LIMITS:
+        raise ValidationError("unknown attack")
+    if not isinstance(target, str) or HOSTS.get(target, {}).get("zone") != "server":
+        raise ValidationError("the target must be a campus server")
+    limits = LAB_LIMITS[kind]
+    count = clean_int(raw.get("count"), *limits["count"], limits["unit"])
+    low, high = limits["gap"]
+    gap = raw.get("gap")
+    if isinstance(gap, bool) or not isinstance(gap, (int, float)) or not low <= gap <= high:
+        raise ValidationError(f"seconds between connections must be between {low} and {high}")
+    return {"kind": kind, "target": target, "count": count, "gap": round(gap, 3)}
+
+
+def generate_attack(attack: dict) -> list[Flow]:
+    """The user's attack, hidden in normal campus traffic."""
+    kind, target = attack["kind"], attack["target"]
+    count, gap = attack["count"], attack["gap"]
+    duration = 2 * LAB_LEAD + count * gap
+    b = Builder(seed=99)
+    b.background(duration, rate=min(2.5, 900 / duration))
+    ports = HOSTS[target]["ports"]
+    if kind == "port_scan":
+        pool = SCAN_PORTS + [p for p in range(8000, 8100) if p not in SCAN_PORTS]
+        b.port_scan(LAB_LEAD, ATTACKER_A, target, ports=pool[:count], gap=gap)
+    elif kind == "repeated_attempts":
+        for i in range(count):
+            b.add(LAB_LEAD + i * gap, ATTACKER_A, target, ports[0], AUTH_FAIL, kind)
+    elif kind == "host_sweep":
+        for i, ip in enumerate([target] + [ip for ip in HOSTS if ip != target][:count - 1]):
+            b.add(LAB_LEAD + i * gap, ATTACKER_A, ip, 445,
+                  OK if 445 in HOSTS[ip]["ports"] else REJECTED, kind)
+    else:
+        b.syn_flood(LAB_LEAD, target, ports[0], count=count, seconds=count * gap)
+    return sorted(b.flows, key=lambda f: f.ts)
+
+
+def explain_escape(attack: dict, settings: dict) -> str:
+    """Say why the rules did not fire for a user-designed attack."""
+    kind, count, gap = attack["kind"], attack["count"], attack["gap"]
+    if kind == "host_sweep" and ATTACKER_A in settings["trusted"]:
+        return "The attacker's address is on the trusted list."
+    parts = []
+    for rule in ("port_scan", "slow_scan") if kind == "port_scan" else (kind,):
+        cfg, title = settings[rule], RULES[rule]["title"]
+        if not cfg["enabled"]:
+            parts.append(f"The {title.lower()} rule is switched off.")
+            continue
+        most = min(count, math.ceil(round(cfg["window"] / gap, 6)))
+        parts.append(f"{title} rule: the most it saw in {cfg['window']} seconds was {most}, "
+                     f"and the limit is {cfg['threshold']} {RULES[rule]['unit']}.")
+    return " ".join(parts)
 
 
 def generate(name: str) -> list[Flow]:

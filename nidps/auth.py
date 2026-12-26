@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 import threading
@@ -27,8 +28,21 @@ class AuthError(ValueError):
     pass
 
 
+class WrongLogin(AuthError):
+    """A refused sign-in. `remaining` is counted for every name, real or not,
+    so it does not reveal which usernames exist."""
+
+    def __init__(self, remaining: int):
+        tries = "1 try" if remaining == 1 else f"{remaining} tries"
+        super().__init__(f"Incorrect username or password. Please try again. "
+                         f"{tries} left before a {LOCK_SECONDS}-second lock.")
+        self.remaining = remaining
+
+
 class Locked(AuthError):
-    pass
+    def __init__(self, seconds: int):
+        super().__init__(f"Too many incorrect attempts. Try again in {seconds} seconds.")
+        self.seconds = seconds
 
 
 def hash_password(password: str, salt: bytes) -> str:
@@ -87,7 +101,7 @@ class Auth:
             now = self.clock()
             count, until = self.failures.get(name, (0, 0))
             if until > now:
-                raise Locked(f"Too many failed attempts. Try again in {int(until - now) + 1} seconds.")
+                raise Locked(math.ceil(until - now))
             # Count the attempt first, so parallel guesses cannot slip past.
             count += 1
             locked = count >= MAX_FAILURES
@@ -99,8 +113,8 @@ class Auth:
         digest = hash_password(password[:MAX_PASSWORD + 1], salt)
         if not account or not hmac.compare_digest(digest, account["hash"]):
             if locked:
-                raise Locked(f"Too many failed attempts. Try again in {LOCK_SECONDS} seconds.")
-            raise AuthError("Wrong username or password.")
+                raise Locked(LOCK_SECONDS)
+            raise WrongLogin(MAX_FAILURES - count)
         with self._lock:
             self.failures.pop(name, None)
             now = self.clock()

@@ -12,44 +12,58 @@
   <div class="brand">Attack Replay Theatre</div>
   <nav id="tabs" aria-label="Sections">
     <a href="#live">Live replay</a>
+    <a href="#lab">Attack Lab</a>
     <a href="#evaluation">Evaluation</a>
+    <a href="#report">Report</a>
     <a href="#rules">Rules</a>
     <a href="#log">Security log</a>
   </nav>
-  <div class="who"><span id="who"></span><button id="logout" class="quiet">Sign out</button></div>
+  <div class="who"><button id="tour-start" class="small bright">Guided demo</button><span id="who"></span><button id="logout" class="quiet">Sign out</button></div>
 </header>
+<button id="theme" class="small">Dark mode</button>
 
 <main>
-  <section id="page-setup" class="gate" hidden>
-    <form id="setup-form" class="card">
-      <h1>Create two accounts</h1>
-      <p>There are no default passwords. The admin can change the defences. The analyst can only investigate.
-        Use made-up passwords of at least 10 characters, not your real ones.</p>
-      <div class="pair">
-        <fieldset><legend>Admin</legend>
-          <label>Username <input name="admin_name" value="admin" autocomplete="off" required></label>
-          <label>Password <input name="admin_password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
-        </fieldset>
-        <fieldset><legend>Analyst</legend>
-          <label>Username <input name="analyst_name" value="analyst" autocomplete="off" required></label>
-          <label>Password <input name="analyst_password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
-        </fieldset>
-      </div>
-      <p class="error" role="alert"></p>
-      <button class="main">Create accounts</button>
-    </form>
-  </section>
-
-  <section id="page-login" class="gate" hidden>
-    <form id="login-form" class="card narrow">
+  <div class="gate" id="gate" hidden>
+    <div class="intro">
       <h1>Attack Replay Theatre</h1>
-      <p>Network intrusion detection and prevention simulator</p>
-      <label>Username <input name="name" autocomplete="username" required></label>
-      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
-      <p class="error" role="alert"></p>
-      <button class="main">Sign in</button>
-    </form>
-  </section>
+      <p>Watch simulated network attacks being detected, explained and stopped.</p>
+      <canvas id="preview" aria-hidden="true"></canvas>
+      <p class="fine">Simulated traffic only. Nothing is sent to any network.</p>
+    </div>
+    <div class="door">
+      <form id="setup-form" novalidate hidden>
+        <h2>Create two accounts</h2>
+        <p>There are no default passwords. Use made-up ones, not your real ones. The admin can change the defences.
+          The analyst can only investigate.</p>
+        <div class="pair">
+          <fieldset><legend>Admin</legend>
+            <label>Username <input name="admin_name" value="admin" autocomplete="off" required></label>
+            <label>Password <input name="admin_password" type="password" maxlength="128" autocomplete="new-password" required></label>
+            <label>Password again <input name="admin_again" type="password" maxlength="128" autocomplete="new-password" required></label>
+            <ul class="checks" id="admin-checks"></ul>
+          </fieldset>
+          <fieldset><legend>Analyst</legend>
+            <label>Username <input name="analyst_name" value="analyst" autocomplete="off" required></label>
+            <label>Password <input name="analyst_password" type="password" maxlength="128" autocomplete="new-password" required></label>
+            <label>Password again <input name="analyst_again" type="password" maxlength="128" autocomplete="new-password" required></label>
+            <ul class="checks" id="analyst-checks"></ul>
+          </fieldset>
+        </div>
+        <div class="error" role="alert"></div>
+        <button class="main">Create accounts</button>
+      </form>
+      <form id="login-form" hidden>
+        <h2>Sign in</h2>
+        <label>Username <input name="name" autocomplete="username" maxlength="40" required></label>
+        <label>Password <input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>
+        <div class="error" role="alert"></div>
+        <button class="main">Sign in</button>
+        <details><summary>Forgot your password?</summary>
+          <p>Passwords cannot be looked up, because only a hash is stored. Stop the simulator and run
+            <code>py run.py --reset-accounts</code> to create both accounts again.</p></details>
+      </form>
+    </div>
+  </div>
 
   <section id="page-live" hidden>
     <div class="controls">
@@ -67,7 +81,7 @@
       <input id="file" type="file" accept=".csv,text/csv" hidden>
       <a class="button" href="/api/alerts.csv">Export alerts</a>
     </div>
-    <p id="watch" class="watch"></p>
+    <div id="watch" class="watch" role="status"></div>
     <div class="stage">
       <div class="panel map-panel">
         <div class="numbers">
@@ -93,6 +107,30 @@
     </div>
   </section>
 
+  <section id="page-lab" hidden>
+    <div class="head"><h1>Attack Lab</h1><p>Design an attack on the imaginary campus, guess what will happen, and watch it
+      hidden among normal traffic. The detector does not know which connections are yours.</p></div>
+    <div class="lab">
+      <form id="lab-form" class="panel">
+        <label>Attack <select name="kind"></select></label>
+        <p id="lab-about" class="fine"></p>
+        <label>Target <select name="target"></select></label>
+        <div><span class="fine">Examples</span><div id="lab-presets" class="actions"></div></div>
+        <div class="pair">
+          <label><span id="lab-unit"></span><input name="count" type="number" step="1" required><small id="lab-count-hint"></small></label>
+          <label>Seconds between each<input name="gap" type="number" step="any" required><small id="lab-gap-hint"></small></label>
+        </div>
+        <p id="lab-sum" class="fine"></p>
+        <fieldset class="guess"><legend>Your guess</legend>
+          <label><input type="radio" name="guess" value="caught" checked> It will be caught</label>
+          <label><input type="radio" name="guess" value="escapes"> It will escape</label>
+        </fieldset>
+        <button class="main">Launch the simulated attack</button>
+      </form>
+      <div class="panel"><div class="tune-head"><h2>Results</h2><span id="lab-score" class="fine"></span></div><ol id="lab-history"></ol></div>
+    </div>
+  </section>
+
   <section id="page-evaluation" hidden>
     <div class="head"><h1>Does it work?</h1><p>All eight traffic sets are run through the current rules and compared with
       the known truth. One attacker counts once, and so does one harmless source.</p></div>
@@ -108,6 +146,12 @@
       designed. They do not predict accuracy on a real network.</p>
   </section>
 
+  <section id="page-report" hidden>
+    <div class="tune-head"><div class="head"><h1>Incident report</h1><p>What happened in the latest replay, ready to print or save as PDF.</p></div>
+      <button id="print" class="main">Print or save as PDF</button></div>
+    <div id="report-body"></div>
+  </section>
+
   <section id="page-rules" hidden>
     <div class="head"><h1>Detection rules</h1><p id="rules-note"></p></div>
     <form id="rules-form"></form>
@@ -119,6 +163,10 @@
     <div id="log-body"></div>
   </section>
 </main>
+<div id="tour" role="region" aria-label="Guided demo" hidden>
+  <div class="tour-text" aria-live="polite"><small id="tour-count"></small><b id="tour-title"></b><p id="tour-text"></p></div>
+  <div class="actions"><button id="tour-end" class="quiet">End</button><button id="tour-back">Back</button><button id="tour-next" class="main">Next</button></div>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="/app.js"></script>
 </body>

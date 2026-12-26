@@ -13,17 +13,19 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import evaluation
 from .audit import AuditLog
-from .auth import Auth, AuthError, Locked, allowed
+from .auth import Auth, AuthError, Locked, WrongLogin, allowed
 from .importer import MAX_BYTES, parse_csv
 from .models import ValidationError, clean_ip
 from .pipeline import IDS, IPS
 from .replay import SPEEDS, Replay
 from .rules import LIMITS, RULES, RuleStore
-from .traffic import HOSTS, SCENARIOS, generate
+from .traffic import (HOSTS, LAB_LIMITS, SCENARIOS, generate, generate_attack,
+                      validate_attack)
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
-          "/app.js": ("app.js", "text/javascript"), "/map.js": ("map.js", "text/javascript")}
+          **{f"/{name}.js": (f"{name}.js", "text/javascript")
+             for name in ("app", "common", "gate", "lab", "map", "report", "tour")}}
 COOKIE = "nidps_session"
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
@@ -48,9 +50,9 @@ class App:
 
 
 class HttpError(Exception):
-    def __init__(self, status, message):
+    def __init__(self, status, message, **extra):
         super().__init__(message)
-        self.status, self.message = status, message
+        self.status, self.message, self.extra = status, message, extra
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -74,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
             self._check_host()
             action(urlsplit(self.path))
         except HttpError as err:
-            self._json({"error": err.message}, err.status)
+            self._json({"error": err.message, **err.extra}, err.status)
         except (ValidationError, AuthError) as err:
             self._json({"error": str(err)[:1].upper() + str(err)[1:]}, 400)
         except (ConnectionError, TimeoutError):
@@ -122,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/info":
             self._need("view")
             return self._json({
-                "hosts": HOSTS, "rules": RULES, "limits": LIMITS, "speeds": SPEEDS,
+                "hosts": HOSTS, "rules": RULES, "lab": LAB_LIMITS, "limits": LIMITS, "speeds": SPEEDS,
                 "scenarios": [{"id": k, "title": s.title, "watch": s.watch, "speed": s.speed}
                               for k, s in SCENARIOS.items()]})
         if url.path == "/api/state":
@@ -207,6 +209,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValidationError("unknown scenario")
                 app.replay.play(generate(name), SCENARIOS[name].title, data.get("mode"),
                                 data.get("speed"), user)
+            elif action == "attack":
+                attack = validate_attack(data.get("attack"))
+                flows = generate_attack(attack)
+                app.replay.play(flows, f"Attack Lab: {RULES[attack['kind']]['title'].lower()}",
+                                data.get("mode"), self._speed_for(flows, 25), user, attack)
             else:
                 app.replay.control(action, data.get("speed"), user)
             return self._json({"ok": True})
@@ -248,10 +255,10 @@ class Handler(BaseHTTPRequestHandler):
             token = app.auth.login(name, password)
         except Locked as err:
             app.audit.write("LOGIN", "LOCKED", shown)
-            raise HttpError(429, str(err)) from None
-        except AuthError as err:
+            raise HttpError(429, str(err), retry_after=err.seconds) from None
+        except WrongLogin as err:
             app.audit.write("LOGIN", "FAILED", shown)
-            raise HttpError(401, str(err)) from None
+            raise HttpError(401, str(err), remaining=err.remaining) from None
         app.audit.write("LOGIN", "SUCCESS", shown)
         self._json({"ok": True}, cookie=f"={token}")
 
@@ -265,10 +272,14 @@ class Handler(BaseHTTPRequestHandler):
             self.app.audit.write("IMPORT", "REJECTED", user, reason=str(err))
             raise
         self.app.audit.write("IMPORT", "SUCCESS", user, accepted=len(flows), rejected=len(rejected))
-        length = flows[-1].ts - flows[0].ts
-        speed = next((s for s in SPEEDS if length / s <= 45), SPEEDS[-1])
-        self.app.replay.play(flows, "Imported file", IPS, speed, user)
+        self.app.replay.play(flows, "Imported file", IPS, self._speed_for(flows, 45), user)
         self._json({"accepted": len(flows), "rejected": len(rejected), "examples": rejected[:5]})
+
+    @staticmethod
+    def _speed_for(flows, seconds) -> int:
+        """The slowest speed that finishes within about `seconds`."""
+        length = flows[-1].ts - flows[0].ts
+        return next((s for s in SPEEDS if length / s <= seconds), SPEEDS[-1])
 
     # ---- plumbing --------------------------------------------------------------------
     def _body(self) -> bytes:
