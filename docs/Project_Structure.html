@@ -1,26 +1,41 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Attack Replay Theatre: project structure</title>
 <style>
-@page{size:A4;margin:16mm 16mm 18mm}
-body{font:10.5pt/1.45 "Segoe UI",system-ui,sans-serif;color:#17212f;margin:0 auto;max-width:180mm}
-h1{font-size:24pt;line-height:1.15;margin:0 0 4pt}h2{font-size:15pt;margin:20pt 0 6pt;break-after:avoid}h3{font-size:11pt;margin:12pt 0 4pt;break-after:avoid}
-p{margin:0 0 7pt}.sub{color:#566273}
-table{border-collapse:collapse;width:100%;margin:4pt 0 10pt;font-size:9.3pt}th,td{text-align:left;vertical-align:top;padding:4pt 6pt;border-bottom:1px solid #d5dbe3}th{border-bottom:1.5px solid #17212f}tr,table{break-inside:avoid}thead{display:table-header-group}
-pre{font:8.8pt/1.45 Consolas,"DejaVu Sans Mono",monospace;background:#f3f5f8;padding:9pt 11pt;margin:4pt 0 10pt;border-radius:4px;break-inside:avoid}
-svg{width:100%;height:auto;display:block;break-inside:avoid;margin:4pt 0 6pt}figure{margin:0;break-inside:avoid}figcaption{color:#566273;font-size:9.3pt;margin-bottom:8pt}
-img{width:100%;border:1px solid #d5dbe3}
-svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-weight:650}svg .m{fill:#566273;font-size:11.5px}
+@page{size:A4;margin:20mm 18mm 20mm}
+@page cover{margin:0}
+body{font:10.5pt/1.5 "Segoe UI","Inter",system-ui,sans-serif;color:#17212f;margin:0 auto;max-width:180mm}
+h2{font-size:18pt;line-height:1.2;margin:0 0 9pt;padding-bottom:6pt;border-bottom:2px solid #2a78d6;break-after:avoid;break-before:page}
+h2.flow{break-before:auto;margin-top:24pt}
+h3{font-size:12pt;margin:15pt 0 5pt;break-after:avoid}
+p{margin:0 0 8pt}
+table{border-collapse:collapse;width:100%;margin:5pt 0 12pt;font-size:9.6pt}th,td{text-align:left;vertical-align:top;padding:5.5pt 7pt;border-bottom:1px solid #d5dbe3}
+thead th{background:#17212f;color:#fff;border:0;font-weight:600}tbody tr:nth-child(even){background:#f5f7fa}tr{break-inside:avoid}thead{display:table-header-group}
+pre{font:8.8pt/1.45 Consolas,"DejaVu Sans Mono",monospace;background:#f5f7fa;padding:11pt 13pt;margin:4pt 0 10pt;border-radius:4px;break-inside:avoid}
+svg{width:100%;height:auto;display:block;break-inside:avoid;margin:6pt 0}figure{margin:12pt 0;break-inside:avoid}figcaption{color:#566273;font-size:9.3pt;margin:5pt 0 0}
+img{width:100%;border:1px solid #d5dbe3;border-radius:4px;display:block}
+svg text{font:12.5px "Segoe UI","Inter",system-ui,sans-serif;fill:#17212f}svg .b{font-weight:650}svg .m{fill:#566273;font-size:11.5px}
+.cover{page:cover;width:210mm;height:297mm;box-sizing:border-box;margin-left:calc(50% - 105mm);display:flex;flex-direction:column;break-after:page}
+.cover header{box-shadow:0 0 0 1mm #17212f;background:#17212f;color:#fff;padding:34mm 22mm 14mm;height:158mm;box-sizing:border-box;display:flex;flex-direction:column}
+.cover h1{font-size:40pt;line-height:1.08;margin:0 0 8pt}
+.cover header p{font-size:15pt;color:#c5cedb;margin:0}
+.cover svg{margin:auto 0 0}
+.cover dl{margin:0;padding:18mm 22mm 0;display:grid;grid-template-columns:44mm 1fr;gap:9mm 0;font-size:12.5pt}
+.cover dt{color:#566273}.cover dd{margin:0;font-weight:600}
+.cover dd div{display:flex;justify-content:space-between;font-weight:600;max-width:96mm;padding:0 0 5pt}.cover dd span{font-weight:400;color:#566273}
+.contents{list-style:none;margin:0;padding:0;font-size:12pt}.contents li{padding:9pt 0;border-bottom:1px solid #d5dbe3;display:flex;gap:12pt}.contents span{margin-left:auto;color:#566273}.contents b{width:18pt;color:#2a78d6}
 .box{fill:#fff;stroke:#17212f;stroke-width:1.5}.store{fill:#f3f5f8;stroke:#17212f;stroke-width:1.5}.ln{stroke:#17212f;stroke-width:1.5;fill:none;marker-end:url(#a)}.tb{stroke:#d03b3b;stroke-width:1.5;stroke-dasharray:6 5;fill:none}.r{fill:#b02a2a!important}
-.info{margin:8pt 0 14pt;font-size:10.5pt}.info th{width:34mm;border-bottom:1px solid #d5dbe3}
 </style></head><body>
-<h1>Attack Replay Theatre</h1>
-<p class="sub">Network Intrusion Detection and Prevention Simulator</p>
-<table class="info"><tbody>
-<tr><th>Project name</th><td>Attack Replay Theatre: Network Intrusion Detection and Prevention Simulator</td></tr>
-<tr><th>Course</th><td>Information Security, project-based learning (PBL)</td></tr>
-<tr><th>Instructor</th><td>Ma'am Attia Ashraf</td></tr>
-<tr><th>Group members</th><td>Abdullah Ali (48)<br>Ali Shahnawaz Awan (38)<br>Abdullah Faheem (30)<br>Hamid Rauf</td></tr>
-<tr><th>Document</th><td>Project structure, December 2026</td></tr>
-</tbody></table>
+<section class="cover">
+<header><h1>Attack Replay Theatre</h1><p>Network Intrusion Detection and Prevention Simulator</p><svg viewBox="0 0 600 164" aria-hidden="true"><path d="M14 22L300 46.0M308 46.0L586 22" stroke="#3c4a5e" fill="none"/><circle cx="83" cy="28" r="4.5" fill="#4a9bf5"/><circle cx="186" cy="36" r="4.5" fill="#4a9bf5"/><circle cx="375" cy="40" r="4.5" fill="#4a9bf5"/><circle cx="503" cy="29" r="4.5" fill="#4a9bf5"/><circle cx="14" cy="22" r="9" fill="#17212f" stroke="#fff" stroke-width="2.5"/><rect x="577" y="13" width="18" height="18" fill="#17212f" stroke="#fff" stroke-width="2.5"/><path d="M14 62L300 70.0M308 70.0L586 62" stroke="#3c4a5e" fill="none"/><circle cx="71" cy="64" r="4.5" fill="#17212f" stroke="#eda145" stroke-width="2.5"/><circle cx="128" cy="65" r="4.5" fill="#17212f" stroke="#eda145" stroke-width="2.5"/><circle cx="180" cy="67" r="4.5" fill="#17212f" stroke="#eda145" stroke-width="2.5"/><circle cx="231" cy="68" r="4.5" fill="#17212f" stroke="#eda145" stroke-width="2.5"/><path d="M274 63l12 12m0 -12l-12 12" stroke="#f0706c" stroke-width="3.5" stroke-linecap="round"/><circle cx="14" cy="62" r="9" fill="#d03b3b" stroke="#d03b3b" stroke-width="2.5"/><rect x="577" y="53" width="18" height="18" fill="#17212f" stroke="#fff" stroke-width="2.5"/><path d="M14 102L300 94.0M308 94.0L586 102" stroke="#3c4a5e" fill="none"/><circle cx="128" cy="99" r="4.5" fill="#4a9bf5"/><circle cx="254" cy="95" r="4.5" fill="#4a9bf5"/><circle cx="419" cy="97" r="4.5" fill="#4a9bf5"/><circle cx="14" cy="102" r="9" fill="#17212f" stroke="#fff" stroke-width="2.5"/><rect x="577" y="93" width="18" height="18" fill="#17212f" stroke="#fff" stroke-width="2.5"/><path d="M14 142L300 118.0M308 118.0L586 142" stroke="#3c4a5e" fill="none"/><circle cx="60" cy="138" r="4.5" fill="#4a9bf5"/><circle cx="208" cy="126" r="4.5" fill="#4a9bf5"/><circle cx="352" cy="122" r="4.5" fill="#4a9bf5"/><circle cx="530" cy="137" r="4.5" fill="#4a9bf5"/><circle cx="14" cy="142" r="9" fill="#17212f" stroke="#fff" stroke-width="2.5"/><rect x="577" y="133" width="18" height="18" fill="#17212f" stroke="#fff" stroke-width="2.5"/><rect x="299" y="4" width="10" height="156" fill="#8b9bb0"/></svg></header>
+<dl>
+<dt>Document</dt><dd>Project structure</dd>
+<dt>Course</dt><dd>Information Security, project-based learning (PBL)</dd>
+<dt>Instructor</dt><dd>Ma'am Attia Ashraf</dd>
+<dt>Group members</dt><dd><div>Abdullah Ali<span>Roll no. 48</span></div><div>Ali Shahnawaz Awan<span>Roll no. 38</span></div><div>Abdullah Faheem<span>Roll no. 30</span></div><div>Hamid Rauf</div></dd>
+<dt>Date</dt><dd>December 2026</dd>
+</dl>
+</section>
+<h2 style="break-before:auto">Contents</h2>
+<ol class="contents"><li><b>1</b>The project in short<span>3</span></li><li><b>2</b>System architecture<span>5</span></li><li><b>3</b>Data flow<span>5</span></li><li><b>4</b>Detection rules<span>6</span></li><li><b>5</b>Threat model<span>7</span></li><li><b>6</b>Security mechanisms and why they were chosen<span>8</span></li><li><b>7</b>Files and folders<span>9</span></li><li><b>8</b>Test results and evaluation<span>10</span></li></ol>
 
 <h2>1. The project in short</h2>
 <p><b>Problem.</b> A small campus network needs to notice hostile connection patterns early, stop them, and be able to prove later what happened.</p>
@@ -37,11 +52,12 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
 <tr><td><b>The log proves its integrity</b></td><td>A button alters a copy of the log, and the check finds the changed line.</td></tr>
 </tbody></table>
 <figure><img src="screenshots/live-repeated-attempts.png" alt="Live replay screen"><figcaption>The live replay. Three attackers are blocked, and the panel on the right explains the latest decision.</figcaption></figure>
+<figure><img src="screenshots/class-battle.png" alt="Class battle screen"><figcaption>The class battle. Players attack from their phones, and the scoreboard shows who stayed unnoticed. The dashed square is the decoy.</figcaption></figure>
 
 <h2>2. System architecture</h2>
 <figure><svg viewBox="0 0 760 388" role="img" aria-label="Architecture diagram">
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#17212f"/></marker></defs>
-<rect class="box" x="10" y="20" width="150" height="64" rx="5"/><text class="b" x="22" y="46">Browser dashboard</text><text class="m" x="22" y="66">admin or analyst</text>
+<rect class="box" x="10" y="20" width="150" height="64" rx="5"/><text class="b" x="22" y="46">Browser dashboard</text><text class="m" x="22" y="66">admin, analyst, players</text>
 <path class="tb" d="M192 6V382"/><text class="r" x="200" y="16">Trust boundary 1: browser to server</text>
 <rect class="box" x="226" y="28" width="230" height="56" rx="5"/><text class="b" x="238" y="51">Web server and access control</text><text class="m" x="238" y="70">server.py, auth.py</text>
 <path class="ln" d="M160 52H224"/>
@@ -49,7 +65,7 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
 <rect class="box" x="226" y="150" width="140" height="56" rx="5"/><text class="b" x="238" y="173">Input validation</text><text class="m" x="238" y="192">importer.py</text>
 <path class="ln" d="M160 178H224"/>
 <rect class="box" x="226" y="240" width="140" height="56" rx="5"/><text class="b" x="238" y="263">Traffic generator</text><text class="m" x="238" y="282">traffic.py</text>
-<rect class="box" x="408" y="194" width="120" height="56" rx="5"/><text class="b" x="420" y="217">Replay</text><text class="m" x="420" y="236">replay.py</text>
+<rect class="box" x="408" y="194" width="120" height="56" rx="5"/><text class="b" x="420" y="217">Replay</text><text class="m" x="420" y="236">replay, battle .py</text>
 <path class="ln" d="M366 178H387V212H406"/><path class="ln" d="M366 268H387V232H406"/><path class="ln" d="M432 84V192"/><text class="m" x="440" y="126">controls and results</text>
 <rect x="566" y="100" width="184" height="206" rx="5" fill="none" stroke="#8a96a6"/><text class="b" x="578" y="121">Pipeline</text>
 <rect class="box" x="580" y="134" width="156" height="50" rx="5"/><text class="b" x="592" y="156">Simulated firewall</text><text class="m" x="592" y="173">firewall.py</text>
@@ -61,7 +77,7 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
 <rect class="store" x="566" y="340" width="184" height="36"/><text x="578" y="363">Sealed security log</text>
 </svg><figcaption>Everything runs in one Python program, on 127.0.0.1 unless it is hosted online. It uses only the Python standard library.</figcaption></figure>
 
-<h2>3. Data flow</h2>
+<h2 class="flow">3. Data flow</h2>
 <figure><svg viewBox="0 0 760 236" role="img" aria-label="Data flow diagram">
 <rect class="box" x="6" y="30" width="112" height="60"/><text class="b" x="16" y="56">Traffic</text><text class="m" x="16" y="74">file or generator</text>
 <rect class="box" x="158" y="30" width="112" height="60" rx="28"/><text class="b" x="178" y="56">1 Validate</text><text class="m" x="178" y="74">or refuse</text>
@@ -109,7 +125,7 @@ svg text{font:12.5px "Segoe UI",system-ui,sans-serif;fill:#17212f}svg .b{font-we
 <tr><td>T9 Misuse of a class battle (A4, A6)</td><td>Players have no account</td><td>Access to rules or log, disruption</td><td>Random join code, separate player cookie without rights, player and attack limits, removal by the host</td><td>K2 to K7</td></tr>
 </tbody></table>
 
-<h2 style="break-before:page">6. Security mechanisms and why they were chosen</h2>
+<h2>6. Security mechanisms and why they were chosen</h2>
 <p>The prototype has eight security mechanisms.</p>
 <table><thead><tr><th>Mechanism</th><th>How</th><th>Why</th></tr></thead><tbody>
 <tr><td>IDS rules</td><td>Sliding time windows</td><td>Every decision can be explained, unlike a trained model</td></tr>
