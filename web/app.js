@@ -8,7 +8,7 @@ import { initTour } from '/tour.js';
 const PAGES = ['live', 'lab', 'evaluation', 'report', 'rules', 'log'];
 let me = null, info = null, map = null, state = null;
 let alerts = [], cursor = { run: 0, flow: 0, alert: 0 }, chosen = null, follow = true;
-let polling = null, pendingResult = null;
+let lastUpdate = 0, polling = null, pendingResult = null;
 
 const isAdmin = () => me.role === 'admin';
 whenSignedOut(() => { if (me) location.reload(); });
@@ -22,6 +22,7 @@ async function start() {
   $('gate').hidden = !!session.user;
   $('setup-form').hidden = !session.setup_needed;
   $('login-form').hidden = session.setup_needed;
+  $('not-configured').hidden = !session.not_configured;
   if (!session.user) return;
   me = session;
   info = await api('/api/info');
@@ -111,10 +112,12 @@ function update(s) {
   }
   const ended = s.results && (fresh || !state?.results);
   const joined = fresh && cursor.run === 0 && s.status !== 'running';
+  const spread = Math.min(1000, Math.max(250, performance.now() - lastUpdate));
+  lastUpdate = performance.now();
   state = s;
   cursor = { run: s.run, flow: s.flow_cursor, alert: s.alert_count };
   alerts.push(...s.alerts);
-  if (!joined) { map.addFlows(s.flows, 250); s.alerts.forEach(a => map.addAlert(a)); }
+  if (!joined) { map.addFlows(s.flows, spread); s.alerts.forEach(a => map.addAlert(a)); }
   map.setBlocks(s.blocks, s.shields);
   const active = ['running', 'paused'].includes(s.status);
   $('n-seen').textContent = s.totals.seen;

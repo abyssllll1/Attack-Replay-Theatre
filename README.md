@@ -44,6 +44,22 @@ CSV with the columns `timestamp, src_ip, dst_ip, dst_port, protocol, outcome, by
 `label`. Outcomes: OK, REJECTED, HALF_OPEN, AUTH_FAIL. Only private and documentation addresses are
 accepted. Examples are in `data/samples/`; `with_bad_rows.csv` shows the input validation.
 
+## Put it online (Render)
+
+Create a Render **Web Service** from this repository with these settings:
+
+| Setting | Value |
+|---|---|
+| Language | Python 3 |
+| Build command | `python --version` |
+| Start command | `python run.py` |
+| Health check path | `/healthz` |
+| Environment | `ADMIN_PASSWORD` and `ANALYST_PASSWORD`, different, at least 10 characters each |
+
+`ADMIN_NAME` and `ANALYST_NAME` are optional. In hosted mode the setup page is switched off, so strangers
+cannot create the accounts, and the session cookie is sent over HTTPS only. On the free plan the service
+sleeps after 15 idle minutes and forgets its log and changed rules. All visitors share one replay.
+
 ## Where things are
 
 See `docs/Project_Structure.pdf` for the architecture, threat model and file map, and

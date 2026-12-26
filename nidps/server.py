@@ -1,4 +1,9 @@
-"""Local web server for the dashboard. Listens on this computer only."""
+"""Web server for the dashboard.
+
+By default it listens on this computer only. With a public host name (used on
+Render) it also accepts that name, sends the session cookie over HTTPS only,
+and refuses the first-time setup page, so a stranger cannot claim the accounts.
+"""
 from __future__ import annotations
 
 import csv
@@ -39,7 +44,8 @@ HEADERS = {
 class App:
     """Everything the request handler needs, kept apart from HTTP details."""
 
-    def __init__(self, data: Path):
+    def __init__(self, data: Path, public_host: str | None = None):
+        self.public_host = public_host
         data.mkdir(parents=True, exist_ok=True)
         self.audit = AuditLog(data)
         self.auth = Auth(data)
@@ -59,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
     app: App
     server_version, sys_version = "NIDPS", ""
     protocol_version = "HTTP/1.1"
-    timeout = 30
+    timeout = 120
 
     def log_message(self, *args):       # security events go to the audit log
         pass
@@ -73,8 +79,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self, action):
         try:
+            url = urlsplit(self.path)
+            if url.path == "/healthz":      # asked by the hosting service itself
+                return self._send(b"ok", "text/plain")
             self._check_host()
-            action(urlsplit(self.path))
+            action(url)
         except HttpError as err:
             self._json({"error": err.message, **err.extra}, err.status)
         except (ValidationError, AuthError) as err:
@@ -88,7 +97,8 @@ class Handler(BaseHTTPRequestHandler):
     def _check_host(self):
         """Refuse foreign host names (stops DNS rebinding from a web page)."""
         port = self.server.server_address[1]
-        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+        names = {f"127.0.0.1:{port}", f"localhost:{port}", self.app.public_host}
+        if (self.headers.get("Host") or "") not in names:
             self.close_connection = True
             raise HttpError(403, "Unknown host.")
 
@@ -118,7 +128,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send((ROOT / "web" / name).read_bytes(), kind + "; charset=utf-8")
         if url.path == "/api/session":
             session = app.auth.session(self._token())
-            return self._json({"setup_needed": app.auth.setup_needed,
+            return self._json({"setup_needed": app.auth.setup_needed and not app.public_host,
+                               "not_configured": app.auth.setup_needed and bool(app.public_host),
                                "user": session and session["user"],
                                "role": session and session["role"]})
         if url.path == "/api/info":
@@ -189,6 +200,8 @@ class Handler(BaseHTTPRequestHandler):
             raise ValidationError("the request is not valid JSON")
 
         if url.path == "/api/setup":
+            if app.public_host:
+                raise HttpError(403, "On a public address, the owner sets the accounts.")
             app.auth.setup([(self._text(data, "admin_name"), self._text(data, "admin_password"), "admin"),
                             (self._text(data, "analyst_name"), self._text(data, "analyst_password"), "analyst")])
             app.audit.write("SETUP", "SUCCESS", accounts=len(app.auth.accounts))
@@ -305,6 +318,8 @@ class Handler(BaseHTTPRequestHandler):
         if cookie:
             value = cookie if cookie.startswith("=") else "=" + cookie
             extra["Set-Cookie"] = f"{COOKIE}{value}; HttpOnly; SameSite=Strict; Path=/"
+            if self.app.public_host:
+                extra["Set-Cookie"] += "; Secure"
         self._send(json.dumps(data).encode(), "application/json", extra, status)
 
     def _send(self, body: bytes, kind: str, extra=None, status=200):
@@ -322,9 +337,9 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
 
 
-def make_server(data: Path, port: int = 8765) -> Server:
-    app = App(data)
-    server = Server(("127.0.0.1", port), type("BoundHandler", (Handler,), {"app": app}))
+def make_server(data: Path, port: int = 8765, public_host: str | None = None) -> Server:
+    app = App(data, public_host)
+    server = Server(("0.0.0.0" if public_host else "127.0.0.1", port), type("BoundHandler", (Handler,), {"app": app}))
     server.app = app
     return server
 

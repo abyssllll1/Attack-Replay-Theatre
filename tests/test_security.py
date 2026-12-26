@@ -183,21 +183,7 @@ class Accounts(Case):
         self.same(str(caught.exception), "Setup has already been done.")
 
 
-class Web(Case):
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.tmp.cleanup)
-        cls.server = make_server(Path(cls.tmp.name), 0)
-        cls.addClassCleanup(cls.server.server_close)
-        serve_in_background(cls.server)
-        cls.addClassCleanup(cls.server.shutdown)
-        cls.port = cls.server.server_address[1]
-        cls.request("POST", "/api/setup", {"admin_name": "admin", "admin_password": ADMIN_PW,
-                                           "analyst_name": "analyst", "analyst_password": ANALYST_PW})
-        cls.admin = cls.sign_in("admin", ADMIN_PW)
-        cls.analyst = cls.sign_in("analyst", ANALYST_PW)
-
+class Http(Case):
     @classmethod
     def request(cls, method, path, body=None, cookie="", **headers):
         c = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=10)
@@ -211,6 +197,22 @@ class Web(Case):
     @classmethod
     def sign_in(cls, name, password):
         return cls.request("POST", "/api/login", {"name": name, "password": password})[2].split(";")[0]
+
+
+class Web(Http):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.server = make_server(Path(cls.tmp.name), 0)
+        cls.addClassCleanup(cls.server.server_close)
+        serve_in_background(cls.server)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.port = cls.server.server_address[1]
+        cls.request("POST", "/api/setup", {"admin_name": "admin", "admin_password": ADMIN_PW,
+                                           "analyst_name": "analyst", "analyst_password": ANALYST_PW})
+        cls.admin = cls.sign_in("admin", ADMIN_PW)
+        cls.analyst = cls.sign_in("analyst", ANALYST_PW)
 
     def test_no_login(self):
         """Read the traffic, rules and log without signing in"""
@@ -290,6 +292,46 @@ class Web(Case):
         text = self.server.app.audit.path.read_text("utf-8")
         codes = [ADMIN_PW, ADMIN_PW.lower(), ANALYST_PW, self.admin.split("=")[1]]
         self.same([c for c in codes if c in text], [], "none found")
+
+
+class Hosted(Http):
+    """The same server the way Render runs it, on a public host name."""
+    PUBLIC = "demo.onrender.com"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.server = make_server(Path(cls.tmp.name), 0, public_host=cls.PUBLIC)
+        cls.addClassCleanup(cls.server.server_close)
+        serve_in_background(cls.server)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.port = cls.server.server_address[1]
+
+    def test_claim(self):
+        """Stranger opens the public address before the accounts exist"""
+        self.case("H1", "Attack", "setup refused (403), page says it is not configured")
+        status = self.request("POST", "/api/setup", {}, Host=self.PUBLIC)[0]
+        info = json.loads(self.request("GET", "/api/session", Host=self.PUBLIC)[1])
+        self.same((status, info["setup_needed"], info["not_configured"]), (403, False, True), f"{status}, not configured")
+
+    def test_hosts(self):
+        """Public host name, another host name, and the health check"""
+        self.case("H2", "Attack", "200, 403, 200")
+        got = [self.request("GET", "/api/session", Host=self.PUBLIC)[0],
+               self.request("GET", "/api/session", Host="evil.example")[0],
+               self.request("GET", "/healthz", Host="10.0.0.1")[0]]
+        self.same(got, [200, 403, 200])
+
+    def test_cookie(self):
+        """Session cookie on the public address"""
+        self.case("H3", "Normal use", "marked Secure, HttpOnly and SameSite=Strict")
+        self.server.app.auth.reset()
+        self.server.app.auth.setup([("admin", ADMIN_PW, "admin"), ("analyst", ANALYST_PW, "analyst")])
+        self.addCleanup(self.server.app.auth.reset)
+        cookie = self.request("POST", "/api/login", {"name": "admin", "password": ADMIN_PW}, Host=self.PUBLIC)[2]
+        flags = [f for f in ("Secure", "HttpOnly", "SameSite=Strict") if f in cookie]
+        self.same(flags, ["Secure", "HttpOnly", "SameSite=Strict"], ", ".join(flags))
 
 
 if __name__ == "__main__":

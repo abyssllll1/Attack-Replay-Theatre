@@ -1,5 +1,6 @@
 """Starts the simulator and opens the dashboard in the browser."""
 import argparse
+import os
 import sys
 import urllib.request
 import webbrowser
@@ -8,6 +9,7 @@ from pathlib import Path
 if sys.version_info < (3, 10):
     sys.exit("This project needs Python 3.10 or newer.")
 
+from nidps.auth import AuthError
 from nidps.server import make_server
 
 DATA = Path(__file__).resolve().parent / "data" / "private"
@@ -23,6 +25,27 @@ def already_running(address: str) -> bool:
         return False
 
 
+def run_public(host: str):
+    """Hosted mode, chosen automatically on Render. The accounts come from the
+    environment, because files there are lost whenever the service restarts."""
+    server = make_server(DATA, int(os.environ.get("PORT", 10000)), public_host=host)
+    server.app.auth.reset()
+    passwords = [os.environ.get(f"{who}_PASSWORD", "") for who in ("ADMIN", "ANALYST")]
+    if all(passwords):
+        try:
+            server.app.auth.setup([
+                (os.environ.get("ADMIN_NAME", "admin"), passwords[0], "admin"),
+                (os.environ.get("ANALYST_NAME", "analyst"), passwords[1], "analyst")])
+            server.app.audit.write("SETUP", "SUCCESS", accounts=2)
+            print("Accounts are ready.")
+        except AuthError as err:             # the message never contains a password
+            print(f"Accounts were not created: {err}")
+    else:
+        print("Set ADMIN_PASSWORD and ANALYST_PASSWORD in the hosting settings.")
+    print(f"Attack Replay Theatre is running at https://{host}/", flush=True)
+    server.serve_forever()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
@@ -30,6 +53,8 @@ def main():
     parser.add_argument("--reset-accounts", action="store_true",
                         help="delete the accounts, then show the setup page again")
     args = parser.parse_args()
+    if os.environ.get("RENDER") and os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
+        return run_public(os.environ["RENDER_EXTERNAL_HOSTNAME"])
 
     for port in range(args.port, args.port + 10):
         address = f"http://127.0.0.1:{port}/"

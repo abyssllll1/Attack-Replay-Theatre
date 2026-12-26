@@ -6,6 +6,8 @@ source counts once. Counting single packets would inflate the results.
 from __future__ import annotations
 
 import copy
+import json
+from functools import lru_cache
 
 from .models import NORMAL, Flow
 from .pipeline import IPS, Pipeline
@@ -59,6 +61,12 @@ COUNTS = ("tp", "fn", "fp", "tn", "attack_total", "attack_passed",
 
 
 def evaluate_all(settings: dict, mode: str = IPS) -> dict:
+    return _evaluate_all(json.dumps(settings), mode)
+
+
+@lru_cache(maxsize=32)              # same rules, same traffic, same answer
+def _evaluate_all(settings_json: str, mode: str) -> dict:
+    settings = json.loads(settings_json)
     rows, total = [], dict.fromkeys(COUNTS, 0)
     for name, scenario in SCENARIOS.items():
         result = score(generate(name), settings, mode)
@@ -79,6 +87,12 @@ SWEEPS = {
 
 def tune(rule: str, settings: dict) -> dict:
     """Try one rule, alone, at many thresholds on every scenario."""
+    return _tune(rule, json.dumps(settings))
+
+
+@lru_cache(maxsize=32)
+def _tune(rule: str, settings_json: str) -> dict:
+    settings = json.loads(settings_json)
     base = copy.deepcopy(settings)
     for name in RULES:
         base[name]["enabled"] = name == rule

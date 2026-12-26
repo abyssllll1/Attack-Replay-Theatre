@@ -57,6 +57,7 @@ class Auth:
         self.sessions: dict[str, dict] = {}
         self.failures: dict[str, list] = {}          # name -> [count, locked until]
         self._lock = threading.Lock()
+        self._hashing = threading.Lock()     # one at a time, so guesses cannot use up the CPU
         self._dummy_salt = secrets.token_bytes(16)
 
     @property
@@ -88,7 +89,7 @@ class Auth:
             self.accounts = accounts
 
     def reset(self):
-        """Forget all accounts. Only reachable from the command line."""
+        """Forget all accounts. Never reachable from the browser."""
         with self._lock:
             self.path.unlink(missing_ok=True)
             self.accounts, self.sessions = {}, {}
@@ -110,7 +111,8 @@ class Auth:
             self.failures[name] = [0 if locked else count, now + LOCK_SECONDS if locked else 0]
         account = self.accounts.get(name)
         salt = bytes.fromhex(account["salt"]) if account else self._dummy_salt
-        digest = hash_password(password[:MAX_PASSWORD + 1], salt)
+        with self._hashing:
+            digest = hash_password(password[:MAX_PASSWORD + 1], salt)
         if not account or not hmac.compare_digest(digest, account["hash"]):
             if locked:
                 raise Locked(LOCK_SECONDS)

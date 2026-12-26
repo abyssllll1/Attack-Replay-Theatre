@@ -54,6 +54,8 @@
       </form>
       <form id="login-form" hidden>
         <h2>Sign in</h2>
+        <p id="not-configured" hidden>The owner has not set the passwords yet. In the Render dashboard, add
+          ADMIN_PASSWORD and ANALYST_PASSWORD under Environment. They must differ and have at least 10 characters.</p>
         <label>Username <input name="name" autocomplete="username" maxlength="40" required></label>
         <label>Password <input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>
         <div class="error" role="alert"></div>
