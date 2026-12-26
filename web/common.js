@@ -25,7 +25,7 @@ export async function api(path, body, raw) {
   const data = await res.json();
   if (!res.ok) {
     if (res.status === 401) onSignedOut();
-    throw Object.assign(new Error(data.error), data);
+    throw Object.assign(new Error(data.error), data, { status: res.status });
   }
   return data;
 }

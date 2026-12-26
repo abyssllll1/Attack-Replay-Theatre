@@ -1,3 +1,4 @@
+import hashlib
 import http.client
 import json
 import tempfile
@@ -12,7 +13,9 @@ from nidps.audit import AuditLog
 from nidps.auth import Auth, AuthError, Locked
 from nidps.importer import parse_csv, to_csv
 from nidps.models import ValidationError
+from nidps.qr import encode
 from nidps.replay import Busy, Replays
+from nidps.rules import RuleStore
 from nidps.server import make_server, serve_in_background
 from nidps.traffic import generate
 
@@ -325,6 +328,119 @@ class Web(Http):
         text = self.server.app.audit.path.read_text("utf-8")
         codes = [ADMIN_PW, ADMIN_PW.lower(), ANALYST_PW, self.admin.split("=")[1]]
         self.same([c for c in codes if c in text], [], "none found")
+
+
+class ClassBattle(Http):
+    """Phones join over the web interface; the clock is moved by hand."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.server = make_server(Path(cls.tmp.name), 0)
+        cls.addClassCleanup(cls.server.server_close)
+        serve_in_background(cls.server)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.port = cls.server.server_address[1]
+        cls.request("POST", "/api/setup", {"admin_name": "admin", "admin_password": ADMIN_PW,
+                                           "analyst_name": "analyst", "analyst_password": ANALYST_PW})
+        cls.admin = cls.sign_in("admin", ADMIN_PW)
+        cls.analyst = cls.sign_in("analyst", ANALYST_PW)
+        cls.game = cls.server.app.battle
+        cls.game._run = lambda run_id: None
+
+    def host(self, action, cookie=None, **more):
+        return self.request("POST", "/api/battle", {"action": action, **more}, cookie or self.admin)[0]
+
+    def setUp(self):
+        self.host("close")
+        self.host("open")
+
+    def join(self, name, code=None):
+        status, _, cookie = self.request("POST", "/api/battle/join", {"code": code or self.game.code, "nickname": name})
+        return status, cookie and cookie.split(";")[0]
+
+    def strike(self, cookie, kind="port_scan", count=25, gap=.3):
+        return self.request("POST", "/api/battle/attack", {"attack": {
+            "kind": kind, "target": "10.10.0.20", "count": count, "gap": gap}}, cookie)[0]
+
+    def me(self, cookie):
+        return json.loads(self.request("GET", "/api/battle/me", None, cookie)[1])
+
+    def test_scores(self):
+        """Class battle: one player scans fast, another waits 58 s between ports"""
+        self.case("K1", "Normal use", "fast one caught with 20 points, patient one escapes with 100 and wins")
+        fast, slow = self.join("Fast")[1], self.join("Patient")[1]
+        self.host("begin", minutes=5)
+        self.strike(fast), self.strike(slow, gap=58)
+        self.game.advance(1490)
+        got = [(m["launch"]["state"], m["points"], m["rank"]) for m in (self.me(fast), self.me(slow))]
+        self.same(got, [("caught", 20, 2), ("escaped", 100, 1)],
+                  ", ".join(f"{s} with {p} points, place {r}" for s, p, r in got))
+
+    def test_strangers(self):
+        """Class battle: analyst opens a battle, wrong code, attack without joining"""
+        self.case("K2", "Attack", "403, 400, 401")
+        got = [self.host("open", self.analyst), self.join("Eve", "AAAAAA")[0], self.strike("")]
+        self.same(got, [403, 400, 401])
+
+    def test_player_rights(self):
+        """Class battle: a player's code is used to read traffic, rules and log"""
+        self.case("K3", "Attack", "all refused (401)")
+        player = self.join("Mallory")[1]
+        token = player.split("=")[1]
+        got = [self.request("GET", p, None, f"{player}; nidps_session={token}")[0]
+               for p in ("/api/state", "/api/rules", "/api/audit", "/api/battle")]
+        self.same(got, [401] * 4)
+
+    def test_nicknames(self):
+        """Class battle: nickname with markup, one letter, 17 letters, and one in use"""
+        self.case("K4", "Failure", "all refused (400)")
+        self.join("Sara")
+        self.same([self.join(n)[0] for n in ("<b>x</b>", "x", "x" * 17, "sARA")], [400] * 4)
+
+    def test_full(self):
+        """Class battle: 60 players join, then one more"""
+        self.case("K5", "Boundary", "60 accepted, the 61st refused")
+        got = [self.join(f"Player {i}")[0] for i in range(61)]
+        self.same(got, [200] * 60 + [400], f"{got.count(200)} accepted, {got.count(400)} refused")
+
+    def test_rushing(self):
+        """Class battle: attack before the start, twice at once, and a flood of 601"""
+        self.case("K6", "Boundary", "400, then 200 and 400, then 400")
+        one, two = self.join("One")[1], self.join("Two")[1]
+        got = [self.strike(one)]
+        self.host("begin", minutes=3)
+        got += [self.strike(one), self.strike(one), self.strike(two, "syn_flood", 601, .1)]
+        self.same(got, [400, 200, 400, 400])
+
+    def test_removed(self):
+        """Class battle: the host removes a player who then attacks"""
+        self.case("K7", "Failure", "refused (401), and the removal is in the log")
+        gone = self.join("Rude name")[1]
+        self.join("Other")
+        self.host("begin", minutes=3)
+        self.host("remove", name="Rude name")
+        logged = any(e["event"] == "BATTLE_REMOVE" for e in self.server.app.audit.recent(20))
+        self.same((self.strike(gone), logged), (401, True), "refused (401), removal logged")
+
+    def test_qr(self):
+        """QR code for a known address, compared with an independent generator"""
+        self.case("K8", "Normal use", "identical")
+        rows = encode("https://attack-replay-theatre.onrender.com/join#K7M2QP")
+        digest = hashlib.sha256("".join(rows).encode()).hexdigest()
+        self.same((len(rows), digest), (33, "f543b4ddeaca8d951d21947e78032d5c9ce2af71ef7226200d2cdcf7ab02bfaf"), "identical, 33 by 33 cells")
+
+    def test_old_rules(self):
+        """Rules file saved before the decoy rule existed"""
+        self.case("K9", "Failure", "loaded, with the decoy rule added")
+        old = {k: v for k, v in self.server.app.rules.defaults.items() if "decoy" not in k}
+        old["port_scan"] = {**old["port_scan"], "threshold": 15}
+        path = Path(self.tmp.name) / "old.json"
+        path.write_text(json.dumps(old), "utf-8")
+        store = RuleStore(Path(__file__).resolve().parent.parent / "config" / "rules.json", path)
+        self.same((store.load_error, store.current["port_scan"]["threshold"], store.current["decoys"]),
+                  (None, 15, ["10.10.0.99"]), "loaded, limit of 15 kept, decoy added")
 
 
 class Hosted(Http):

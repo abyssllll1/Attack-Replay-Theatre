@@ -1,8 +1,12 @@
 # Attack Replay Theatre
 
 A network intrusion detection and prevention simulator for the Information Security PBL (Option 2).
-Simulated traffic plays on a live map. Five rules spot attacks, explain why, and a simulated firewall
+Simulated traffic plays on a live map. Six rules spot attacks, explain why, and a simulated firewall
 blocks them. No packet is ever sent, captured or scanned.
+
+**What makes it different:** a live **class battle**. Classmates scan a QR code, attack the imaginary campus from
+their phones all at once, and one firewall defends it on the projector. A **decoy server** exposes attackers who are
+too slow for every counting rule.
 
 **Live demo:** https://attack-replay-theatre.onrender.com
 
@@ -21,21 +25,27 @@ Close the black window to stop. Forgot the passwords? Open a terminal in this fo
 
 - **Live replay**: attacks move across a network map and are stopped at the firewall. Every alert shows its evidence.
 - **Attack Lab**: design your own attack, guess whether it will be caught, and find out why it was or was not.
+- **Class battle** (admin): up to 60 players join by QR code, without an account. Up to 100 points for an attack nobody notices.
+- **Decoy server**: a fake server that nobody honest visits. One touch is enough to block the source.
 - **Evaluation**: caught, missed and false alarms, plus what would happen with other limits.
 - **Report**: an incident report of the latest replay, to print or save as PDF.
 - **Rules** and **Security log**: the admin changes the limits and checks the log for tampering.
 
 ## Five-minute demo
 
-Sign in as admin and press **Guided demo**. It plays the seven steps for you and gives you the words to say:
+Sign in as admin and press **Guided demo**. It plays the eight steps for you and gives you the words to say:
 
 1. **A normal day**: nothing is flagged, not even the user who mistypes a password twice.
 2. **An attack nobody stops**: detect only, so all 50 attack connections get through.
 3. **The same attack, with blocking**: only 10 get through.
 4. **A flood from forged addresses**: the service is shielded.
-5. **How good is it, honestly?**: the missed attack and the false alarm.
-6. **Can someone hide the evidence?**: a changed line in a copy of the log is found.
-7. **Your turn**: the audience designs an attack in the Attack Lab.
+5. **A trap for patient attackers**: a very slow attacker is exposed by touching the decoy.
+6. **How good is it, honestly?**: the missed attack and the false alarm.
+7. **Can someone hide the evidence?**: a changed line in a copy of the log is found.
+8. **Your turn**: the audience designs an attack in the Attack Lab.
+
+To finish, open **Class battle** on the online version, press **Open a battle**, and let the class scan the code.
+Phones cannot reach a copy that runs on your own computer.
 
 Two extras: type a wrong password at sign-in to show the lockout, and sign in as the analyst to show
 that the rules are read-only and the log is refused.

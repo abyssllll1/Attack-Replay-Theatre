@@ -16,7 +16,7 @@ FAILED = (REJECTED, HALF_OPEN, AUTH_FAIL)
 PROTOCOLS = ("TCP", "UDP")
 NORMAL = "normal"
 LABELS = (NORMAL, "port_scan", "repeated_attempts", "host_sweep",
-          "slow_scan", "syn_flood")
+          "slow_scan", "syn_flood", "decoy_contact")
 
 
 class ValidationError(ValueError):

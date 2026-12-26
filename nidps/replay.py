@@ -53,14 +53,16 @@ class Replay:
         with self.lock:
             if self.status in ("running", "paused"):
                 self._finish("STOPPED", user)
-            self.run_id += 1
             self._reset(flows, title, mode, speed)
-            self.status = "running"
-            self.user = user
             self.attack = attack
-            self.audit.write("REPLAY_START", "STARTED", user, traffic=title, mode=mode,
-                             records=len(flows))
-            threading.Thread(target=self._run, args=(self.run_id,), daemon=True).start()
+            self._launch_thread(user, records=len(flows))
+
+    def _launch_thread(self, user: str, **details):
+        self.run_id += 1
+        self.status, self.user = "running", user
+        self.audit.write("REPLAY_START", "STARTED", user, traffic=self.title,
+                         mode=self.pipeline.mode, **details)
+        threading.Thread(target=self._run, args=(self.run_id,), daemon=True).start()
 
     def control(self, action: str, value=None, user="system"):
         with self.lock:

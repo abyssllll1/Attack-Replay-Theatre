@@ -13,6 +13,7 @@
   <nav id="tabs" aria-label="Sections">
     <a href="#live">Live replay</a>
     <a href="#lab">Attack Lab</a>
+    <a href="#battle" id="battle-tab" hidden>Class battle</a>
     <a href="#evaluation">Evaluation</a>
     <a href="#report">Report</a>
     <a href="#rules">Rules</a>
@@ -109,6 +110,7 @@
           <span><i class="dot ok"></i>Completed</span>
           <span><i class="dot bad"></i>Failed attempt</span>
           <span><i class="cross">✕</i>Stopped at the firewall</span>
+          <span><i class="dashed"></i>Decoy server</span>
         </div>
         <canvas id="timeline" role="img" aria-label="Traffic over time with alert markers"></canvas>
       </div>
@@ -144,8 +146,47 @@
     </div>
   </section>
 
+  <section id="page-battle" hidden>
+    <div id="battle-intro">
+      <div class="head"><h1>Class battle</h1><p>The class attacks the imaginary campus from their phones, all at once, and one
+        firewall defends it. Whoever stays unnoticed longest wins.</p></div>
+      <div class="actions"><button id="battle-open" class="main">Open a battle</button></div>
+    </div>
+    <div id="battle-lobby" class="lobby" hidden>
+      <div class="panel join-card"><div id="battle-qr"></div>
+        <div><h2>Scan to join</h2><p id="battle-link"></p><p>Code</p><b class="code" id="battle-code"></b></div></div>
+      <div class="panel lobby-side">
+        <div class="tune-head"><h2 id="battle-count" aria-live="polite"></h2><label>Length <select id="battle-minutes"></select></label></div>
+        <ul id="battle-names" class="names"></ul>
+        <p class="fine" id="battle-note"></p>
+        <div class="actions"><button id="battle-begin" class="main">Start the battle</button><button id="battle-close">Cancel</button></div>
+      </div>
+    </div>
+    <div id="battle-stage" hidden>
+      <div id="battle-result" class="panel" hidden></div>
+      <div class="stage">
+        <div class="panel map-panel">
+          <div class="numbers">
+            <div><b id="b-attacks">0</b><span>attacks launched</span></div>
+            <div><b id="b-caught">0</b><span>alerts</span></div>
+            <div><b id="b-blocked">0</b><span>connections stopped</span></div>
+            <div><b id="b-join"></b><span id="b-where"></span></div>
+            <div class="clock"><b id="b-left">0:00</b><span id="b-phase"></span></div>
+          </div>
+          <canvas id="battle-map" role="img" aria-label="Live map of the class battle: players on the left, the firewall in the middle, campus servers on the right"></canvas>
+          <canvas id="battle-timeline" class="timeline" role="img" aria-label="Traffic over time with alert markers"></canvas>
+        </div>
+        <aside class="side">
+          <div class="panel"><h2>Latest attacks</h2><ul id="battle-news"></ul></div>
+          <div class="panel grow-panel"><h2>Scoreboard</h2><ol id="battle-board"></ol></div>
+          <div class="actions"><button id="battle-end">End now</button><button id="battle-again" class="main" hidden>New battle</button></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
   <section id="page-evaluation" hidden>
-    <div class="head"><h1>Does it work?</h1><p>All eight traffic sets are run through the current rules and compared with
+    <div class="head"><h1>Does it work?</h1><p>All nine traffic sets are run through the current rules and compared with
       the known truth. One attacker counts once, and so does one harmless source.</p></div>
     <div id="eval-numbers" class="tiles"></div>
     <div class="panel"><div class="scroll"><table id="eval-table"></table></div></div>

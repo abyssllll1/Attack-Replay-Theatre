@@ -1,11 +1,12 @@
 import { $, api, el, guarded, hms, onTheme, toast, whenSignedOut } from '/common.js';
 import { initGate, showGate } from '/gate.js';
+import { initBattle, showBattle } from '/battle.js';
 import { initLab, labVerdict } from '/lab.js';
 import { NetworkMap, drawTimeline } from '/map.js';
 import { showReport } from '/report.js';
 import { initTour } from '/tour.js';
 
-const PAGES = ['live', 'lab', 'evaluation', 'report', 'rules', 'log'];
+const PAGES = ['live', 'lab', 'battle', 'evaluation', 'report', 'rules', 'log'];
 let me = null, info = null, map = null, state = null;
 let alerts = [], cursor = { run: 0, flow: 0, alert: 0 }, chosen = null, follow = true;
 let lastUpdate = 0, polling = null, pendingResult = null;
@@ -35,6 +36,8 @@ async function start() {
   pickScenario();
   showDetail();
   initLab(info, () => { location.hash = '#live'; poll(); });
+  $('battle-tab').hidden = !isAdmin();
+  if (isAdmin()) initBattle(info);
   initTour(isAdmin(), { play: playScenario, open: page => { location.hash = '#' + page; }, tamper: tamperDemo }, guarded);
   route();
   poll();
@@ -42,7 +45,9 @@ async function start() {
 
 function route() {
   if (!me) return;
-  const page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'live';
+  let page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'live';
+  if (page === 'battle' && !isAdmin()) page = 'live';
+  showBattle(page === 'battle');
   for (const p of PAGES) $('page-' + p).hidden = p !== page;
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (page === 'live' && state) requestAnimationFrame(() => drawTimeline($('timeline'), state, alerts));
@@ -188,8 +193,8 @@ function showDetail() {
     return;
   }
   const chip = e => a.rule === 'host_sweep' ? (info.hosts[e.dst]?.name || e.dst)
-    : a.rule === 'repeated_attempts' ? hms(e.time) : a.rule === 'syn_flood' ? e.src : e.port;
-  const what = { host_sweep: 'Machines contacted', repeated_attempts: 'Failed attempts at', syn_flood: 'Latest sources' }[a.rule] || 'Ports tried, in order';
+    : a.rule === 'repeated_attempts' ? hms(e.time) : a.rule === 'syn_flood' ? e.src : a.rule === 'decoy_contact' ? `port ${e.port}` : e.port;
+  const what = { host_sweep: 'Machines contacted', repeated_attempts: 'Failed attempts at', syn_flood: 'Latest sources', decoy_contact: 'Tried on the decoy' }[a.rule] || 'Ports tried, in order';
   const canBlock = isAdmin() && a.outcome === 'DETECTED' && /^\d/.test(a.src) && state.status === 'running';
   box.replaceChildren(
     el('h2', {}, a.title),
@@ -270,14 +275,14 @@ async function showRules() {
     ? 'You are signed in as an analyst, so these settings are read-only.'
     : 'Changes are saved, written to the security log, and used from the next replay on.';
   const number = (rule, key, label) => el('label', {}, label, el('input', { type: 'number', name: `${rule}.${key}`,
-    min: info.limits[key][0], max: info.limits[key][1], value: current[rule][key], required: true, disabled: locked }));
+    min: key === 'threshold' && info.rules[rule].least || info.limits[key][0], max: info.limits[key][1], value: current[rule][key], required: true, disabled: locked }));
   const list = (key, label) => el('label', {}, label, el('input', { name: key, value: current[key].join(', '), disabled: locked, autocomplete: 'off' }));
   form.replaceChildren(
     ...Object.entries(info.rules).map(([id, r]) => el('div', { class: 'panel rule' },
       el('div', {}, el('h2', {}, el('label', {}, el('input', { type: 'checkbox', name: `${id}.enabled`, checked: current[id].enabled, disabled: locked }), r.title)),
         el('p', {}, r.about)),
       number(id, 'threshold', 'Limit'), number(id, 'window', 'Within seconds'), number(id, 'block', id === 'syn_flood' ? 'Shield seconds' : 'Block seconds'))),
-    el('div', { class: 'panel lists' }, list('trusted', 'Trusted: may contact many machines'), list('never_block', 'Never block: alert only')),
+    el('div', { class: 'panel lists' }, list('trusted', 'Trusted: may contact many machines'), list('never_block', 'Never block: alert only'), list('decoys', 'Decoys: any contact is an alarm')),
     locked ? '' : el('div', { class: 'actions' }, el('button', { class: 'main' }, 'Save rules'),
       el('button', { type: 'button', onclick: guarded(async () => { await api('/api/rules', { reset: true }); await showRules(); toast('Default rules restored.'); }) }, 'Restore defaults')));
 }
@@ -286,7 +291,7 @@ $('rules-form').addEventListener('submit', e => {
   const form = e.target, settings = {};
   for (const id in info.rules) settings[id] = { enabled: form.elements[`${id}.enabled`].checked,
     ...Object.fromEntries(['threshold', 'window', 'block'].map(k => [k, form.elements[`${id}.${k}`].value])) };
-  for (const k of ['trusted', 'never_block']) settings[k] = form.elements[k].value.split(/[\s,]+/).filter(Boolean);
+  for (const k of ['trusted', 'never_block', 'decoys']) settings[k] = form.elements[k].value.split(/[\s,]+/).filter(Boolean);
   guarded(async () => { await api('/api/rules', { settings }); toast('Rules saved. Play again to use them.'); })();
 });
 

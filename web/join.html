@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join the class battle</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<button id="theme" class="small">Dark mode</button>
+<main class="phone">
+  <form id="join-form" novalidate hidden>
+    <h1>Join the class battle</h1>
+    <p>Pick a nickname. You do not need an account.</p>
+    <label>Code from the screen <input name="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+    <label>Nickname <input name="nickname" maxlength="16" autocomplete="off" required></label>
+    <div class="error" role="alert"></div>
+    <button class="main">Join</button>
+    <p class="fine">Every attack is simulated inside this website. Nothing is sent to any real computer.</p>
+  </form>
+  <section id="waiting" hidden>
+    <h1 id="hello"></h1>
+    <p id="wait-text" role="status"></p>
+  </section>
+  <section id="arena" hidden>
+    <div class="panel standing">
+      <div><b id="my-points">0</b><span>best score</span></div>
+      <div><b id="my-rank">-</b><span>place</span></div>
+      <div><b id="my-left">0:00</b><span>left</span></div>
+    </div>
+    <div id="my-attack" class="panel my-attack" role="status" hidden></div>
+    <form id="attack-form">
+      <fieldset class="kinds" id="kinds"><legend>Choose your attack</legend></fieldset>
+      <p class="fine" id="about"></p>
+      <label>Target <select name="target"></select></label>
+      <label><span class="row"><span id="unit"></span><b id="count-text"></b></span><input name="count" type="range"></label>
+      <label><span class="row"><span>Pace</span><b id="gap-text"></b></span><input name="gap" type="range" min="0" max="100" step="1"></label>
+      <p class="fine" id="length"></p>
+      <button class="main" id="launch">Launch</button>
+      <p class="fine">Up to 100 points if nobody notices you, half if you are caught. Only your best attack counts.</p>
+    </form>
+  </section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/join.js"></script>
+</body>
+</html>

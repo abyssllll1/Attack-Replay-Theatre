@@ -87,6 +87,10 @@ class Detector:
             hits.append(self._check("host_sweep", (flow.src, flow.dport), flow, flow.dst))
         if flow.outcome == HALF_OPEN:
             hits.append(self._check("syn_flood", (flow.dst, flow.dport), flow, self.serial))
+        elif flow.dst in self.settings["decoys"] and not trusted:
+            # Half-open records are left out: their source may be forged, and
+            # blocking it could punish an innocent address.
+            hits.append(self._check("decoy_contact", pair, flow, self.serial))
         return [h for h in hits if h]
 
     def forget(self, src: str):
@@ -117,6 +121,9 @@ class Detector:
 
     @staticmethod
     def _reason(rule, flow, count, cfg, span, window) -> str:
+        if rule == "decoy_contact":
+            return (f"{flow.src} contacted the decoy {flow.dst} on port {flow.dport}. "
+                    "Nothing real runs there, so no honest user has a reason to do this.")
         limit = f"The limit is {cfg['threshold']} in {cfg['window']} seconds."
         took = f"{span:.0f} seconds" if span >= 1 else "under a second"
         if rule in ("port_scan", "slow_scan"):

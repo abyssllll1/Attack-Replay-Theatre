@@ -2,7 +2,7 @@ import unittest
 
 from base import ATTACKER, OTHER, SERVER, Case, flow, run, settings
 from nidps.models import AUTH_FAIL, HALF_OPEN, OK, REJECTED
-from nidps.traffic import (DNS, HOSTS, MONITOR, explain_escape, generate, generate_attack,
+from nidps.traffic import (DECOY, DNS, HOSTS, MONITOR, explain_escape, generate, generate_attack,
                            validate_attack)
 from nidps.models import ValidationError
 from nidps.evaluation import score
@@ -24,7 +24,7 @@ class Normal(Case):
         self.same(len(hits), 0, "0 alerts")
 
     def test_monitor(self):
-        """Trusted health monitor contacts nine machines"""
+        """Trusted health monitor contacts every machine, the decoy included"""
         self.case("N3", "Normal use", "0 alerts, because the monitor is trusted")
         flows = [flow(i * .4, MONITOR, ip, 9100) for i, ip in enumerate(HOSTS)]
         self.same(len(run(flows)[2]), 0, "0 alerts")
@@ -98,6 +98,22 @@ class Attacks(Case):
         p = run(flows)[0]
         block = p.firewall.blocks[ATTACKER]
         self.same(block["until"] - block["since"], 240, "second block lasts 240 s")
+
+
+class Decoy(Case):
+    def test_decoy(self):
+        """Attacker knocks once a minute, with the decoy rule on, then off"""
+        self.case("D1", "Attack", "caught by the decoy alone, missed without it")
+        flows = generate("decoy")
+        on = {h.rule for h in run(flows)[2]}
+        off = {h.rule for h in run(flows, settings(decoy_contact={"enabled": False}))[2]}
+        self.same((on, off), ({"decoy_contact"}, set()), "caught by decoy_contact, then missed")
+
+    def test_decoy_forged(self):
+        """20 half-open connections to the decoy, which may carry forged addresses"""
+        self.case("D2", "Boundary", "nobody is blocked, because the address may be innocent")
+        p, _, hits = run([flow(i, f"192.0.2.{i + 1}", DECOY, 445, HALF_OPEN) for i in range(20)])
+        self.same((len(hits), len(p.firewall.blocks)), (0, 0), "0 alerts, 0 blocks")
 
 
 class Boundaries(Case):
@@ -196,6 +212,8 @@ class Lab(Case):
                     cfg = settings()
                     due = any(count >= cfg[r]["threshold"] and (cfg[r]["threshold"] - 1) * gap
                               < cfg[r]["window"] for r in rules)
+                    # A sweep visits the target first and the decoy eighth.
+                    due = due or kind == "host_sweep" and count >= 7
                     if self.caught(a) != due:
                         wrong.append((kind, count, gap))
         self.same(wrong, [], f"{total} of {total} agree")

@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import evaluation
+from . import battle, evaluation, qr
 from .audit import AuditLog
 from .auth import Auth, AuthError, Locked, WrongLogin, allowed
 from .importer import MAX_BYTES, parse_csv
@@ -31,8 +31,9 @@ from .traffic import (HOSTS, LAB_LIMITS, SCENARIOS, generate, generate_attack,
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
           **{f"/{name}.js": (f"{name}.js", "text/javascript")
-             for name in ("app", "common", "gate", "lab", "map", "report", "tour")}}
-COOKIE = "nidps_session"
+             for name in ("app", "battle", "common", "gate", "join", "lab", "map", "report", "tour")},
+          "/join": ("join.html", "text/html")}
+COOKIE, PLAYER_COOKIE = "nidps_session", "nidps_player"
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
                                "img-src 'self' data:; connect-src 'self'; form-action 'self'; "
@@ -54,6 +55,7 @@ class App:
         if self.rules.load_error:
             self.audit.write("SETTINGS_LOAD", "FAILED", reason=self.rules.load_error)
         self.replays = Replays(self.audit, lambda: self.rules.current)
+        self.battle = battle.Battle(self.audit, lambda: self.rules.current)
 
 
 class HttpError(Exception):
@@ -106,12 +108,19 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(403, "Unknown host.")
 
     # ---- access control ----------------------------------------------------------
-    def _token(self):
+    def _token(self, name=COOKIE):
         try:
             jar = SimpleCookie(self.headers.get("Cookie", ""))
         except CookieError:
             return None
-        return jar[COOKIE].value if COOKIE in jar else None
+        return jar[name].value if name in jar else None
+
+    def _player(self) -> str:
+        """Phones in a class battle have no account, only a random code."""
+        token = self._token(PLAYER_COOKIE)
+        if token not in self.app.battle.players:
+            raise HttpError(401, "Please join the battle first.")
+        return token
 
     def _need(self, permission: str) -> dict:
         session = self.app.auth.session(self._token())
@@ -138,13 +147,25 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/info":
             self._need("view")
             return self._json({
-                "hosts": HOSTS, "rules": RULES, "lab": LAB_LIMITS, "limits": LIMITS, "speeds": SPEEDS,
+                "hosts": {ip: {**h, "decoy": ip in app.rules.current["decoys"]} for ip, h in HOSTS.items()},
+                "rules": RULES, "lab": LAB_LIMITS, "limits": LIMITS, "speeds": SPEEDS,
                 "scenarios": [{"id": k, "title": s.title, "watch": s.watch, "speed": s.speed}
                               for k, s in SCENARIOS.items()]})
         if url.path == "/api/state":
             user = self._need("view")["user"]
             run, flow, alert = (self._cursor(query, k) for k in ("run", "flow", "alert"))
             return self._json(app.replays.of(user).snapshot(run, flow, alert))
+        if url.path == "/api/battle":
+            self._need("battle")
+            return self._json(app.battle.screen(*(self._cursor(query, k) for k in ("run", "flow", "alert"))))
+        if url.path == "/api/battle/code":
+            self._need("battle")
+            return self._json(self._battle_link())
+        if url.path == "/api/battle/me":
+            return self._json(app.battle.phone(self._player()))
+        if url.path == "/api/battle/options":
+            self._player()
+            return self._json(battle.options())
         if url.path == "/api/rules":
             self._need("view")
             return self._json({"current": app.rules.current, "defaults": app.rules.defaults})
@@ -167,6 +188,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(self._alerts_csv(replay), "text/csv; charset=utf-8",
                               {"Content-Disposition": 'attachment; filename="alerts.csv"'})
         raise HttpError(404, "Not found.")
+
+    def _battle_link(self) -> dict:
+        """The address behind the QR code. The join code follows a #, which
+        browsers never send, so it cannot end up in a server or proxy log."""
+        app = self.app
+        site = f"https://{app.public_host}" if app.public_host else \
+            f"http://127.0.0.1:{self.server.server_address[1]}"
+        link = f"{site}/join#{app.battle.code}"
+        return {"link": link, "qr": qr.encode(link), "public": bool(app.public_host)}
 
     @staticmethod
     def _cursor(query, name):
@@ -243,6 +273,17 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 replay.control(action, data.get("speed"), user)
             return self._json({"ok": True})
+        if url.path == "/api/battle":
+            return self._battle(data, self._need("battle")["user"])
+        if url.path == "/api/battle/join":
+            old = self._token(PLAYER_COOKIE)
+            if old in app.battle.players:                 # the page was reloaded
+                return self._json({"ok": True})
+            token = app.battle.join(self._text(data, "code"), self._text(data, "nickname"))
+            return self._json({"ok": True}, cookie=f"={token}", name=PLAYER_COOKIE)
+        if url.path == "/api/battle/attack":
+            app.battle.strike(self._player(), data.get("attack"))
+            return self._json({"ok": True})
         if url.path == "/api/firewall":
             user = self._need("firewall")["user"]
             replay = app.replays.of(user)
@@ -271,6 +312,22 @@ class Handler(BaseHTTPRequestHandler):
             self._need("audit")
             return self._json(app.audit.tamper_demo())
         raise HttpError(404, "Not found.")
+
+    def _battle(self, data, user):
+        game, action = self.app.battle, data.get("action")
+        if action == "open":
+            game.open(user)
+        elif action == "begin":
+            game.begin(data.get("minutes"), user)
+        elif action == "end":
+            game.end_now(user)
+        elif action == "close":
+            game.close(user)
+        elif action == "remove":
+            game.remove(self._text(data, "name"), user)
+        else:
+            raise ValidationError("unknown action")
+        self._json({"ok": True})
 
     def _login(self, name, password):
         app = self.app
@@ -327,11 +384,11 @@ class Handler(BaseHTTPRequestHandler):
             raise ValidationError(f"{key.replace('_', ' ')} is missing or too long")
         return value
 
-    def _json(self, data, status=200, cookie=None):
+    def _json(self, data, status=200, cookie=None, name=COOKIE):
         extra = {}
         if cookie:
             value = cookie if cookie.startswith("=") else "=" + cookie
-            extra["Set-Cookie"] = f"{COOKIE}{value}; HttpOnly; SameSite=Strict; Path=/"
+            extra["Set-Cookie"] = f"{name}{value}; HttpOnly; SameSite=Strict; Path=/"
             if self.app.public_host:
                 extra["Set-Cookie"] += "; Secure"
         self._send(json.dumps(data).encode(), "application/json", extra, status)

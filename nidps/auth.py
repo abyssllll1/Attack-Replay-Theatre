@@ -22,7 +22,7 @@ USERNAME = re.compile(r"[a-z][a-z0-9_.-]{2,23}")
 # Least privilege: the analyst investigates, only the admin changes defences.
 PERMISSIONS = {
     "analyst": {"view", "replay", "import"},
-    "admin": {"view", "replay", "import", "firewall", "rules", "audit"},
+    "admin": {"view", "replay", "import", "firewall", "rules", "audit", "battle"},
 }
 
 

@@ -24,8 +24,9 @@ function fit(canvas) {
 }
 
 export class NetworkMap {
-  constructor(canvas) {
-    this.canvas = canvas;
+  // With `crowd`, attackers carry nicknames and idle ones make room for new ones.
+  constructor(canvas, { crowd = false } = {}) {
+    this.canvas = canvas; this.crowd = crowd; this.names = {};
     this.hosts = {};
     this.reset();
     const loop = now => { if (canvas.offsetParent) this.draw(now); requestAnimationFrame(loop); };
@@ -35,7 +36,7 @@ export class NetworkMap {
   setHosts(hosts) { this.hosts = hosts; this.reset(); }
 
   reset() {
-    this.dots = []; this.outsiders = []; this.strangers = false; this.pulse = {};
+    this.dots = []; this.outsiders = []; this.strangers = false; this.pulse = {}; this.active = {}; this.forged = 0;
     this.blocks = {}; this.shields = {}; this.wallHit = 0;
   }
 
@@ -44,7 +45,13 @@ export class NetworkMap {
     if (this.hosts[ip]) return ip;
     if (ip.startsWith('198.51.100.')) return 'home';
     if (ip.startsWith('192.0.2.')) return 'forged';
+    if (this.crowd) this.active[ip] = performance.now();
     if (this.outsiders.includes(ip)) return ip;
+    if (this.crowd && this.outsiders.length >= MAX_OUTSIDERS) {
+      const idle = i => performance.now() - this.active[i];
+      const oldest = this.outsiders.reduce((a, b) => idle(a) > idle(b) ? a : b);
+      if (idle(oldest) > 2500) { this.outsiders[this.outsiders.indexOf(oldest)] = ip; return ip; }
+    }
     if (this.outsiders.length < MAX_OUTSIDERS) { this.outsiders.push(ip); return ip; }
     this.strangers = true;
     return 'other';
@@ -67,7 +74,7 @@ export class NetworkMap {
 
   setBlocks(blocks, shields) {
     this.blocks = {}; this.shields = {};
-    for (const b of blocks) this.blocks[this.nodeOf(b.src)] = b;
+    for (const b of blocks) if (!this.crowd || this.outsiders.includes(b.src)) this.blocks[this.nodeOf(b.src)] = b;
     for (const s of shields) this.shields[this.nodeOf(s.dst)] = s;
   }
 
@@ -90,7 +97,8 @@ export class NetworkMap {
   label(id) {
     if (id === 'home') return ['Home users', '198.51.100.x'];
     if (id === 'forged') return ['Forged addresses', '192.0.2.x'];
-    if (id === 'other') return ['Other addresses', ''];
+    if (id === 'other') return [this.crowd ? 'Other players' : 'Other addresses', ''];
+    if (this.names[id]) return [this.names[id], id];
     return this.hosts[id] ? [this.hosts[id].name, id] : [id, 'Unknown source'];
   }
 
@@ -160,7 +168,8 @@ export class NetworkMap {
     ctx.fillStyle = block ? C.stop : C.surface; ctx.strokeStyle = block || shield ? C.stop : C.ink; ctx.lineWidth = 2.5;
     ctx.beginPath();
     if (server) ctx.rect(p.x - 9, p.y - 9, 18, 18); else ctx.arc(p.x, p.y, 9, 0, 7);
-    ctx.fill(); ctx.stroke();
+    if (this.hosts[id]?.decoy) ctx.setLineDash([4, 3]);
+    ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
     if (block) { ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x + 4, p.y); ctx.stroke(); }
 
     const [name, ip] = this.label(id), rightSide = p.x > L.wall;
@@ -168,7 +177,7 @@ export class NetworkMap {
     ctx.textAlign = rightSide ? 'left' : 'right';
     ctx.fillStyle = C.ink; ctx.font = `600 ${small ? 11 : 13}px ${FONT}`;
     ctx.fillText(name, x, p.y - 8);
-    const status = block ? (block.left === null ? 'Blocked' : `Blocked, ${block.left} s left`) : shield ? `Shielded, ${shield.left} s left` : ip;
+    const status = block ? (block.left === null ? 'Blocked' : `Blocked, ${block.left} s left`) : shield ? `Shielded, ${shield.left} s left` : this.hosts[id]?.decoy ? `${ip}, decoy` : ip;
     ctx.fillStyle = block || shield ? C.stop : C.muted;
     ctx.font = `${block || shield ? 600 : 400} ${small ? 10 : 12}px ${FONT}`;
     ctx.fillText(status, x, p.y + 8);

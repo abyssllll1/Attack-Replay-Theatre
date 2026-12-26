@@ -25,12 +25,13 @@ HOSTS = {
     "10.10.0.40": {"name": "File server", "zone": "server", "ports": [22, 445]},
     "10.10.0.53": {"name": "DNS server", "zone": "server", "ports": [53]},
     "10.10.0.60": {"name": "Health monitor", "zone": "server", "ports": [443]},
+    "10.10.0.99": {"name": "Old backup server", "zone": "server", "ports": [22, 445]},   # the decoy
     "10.10.1.11": {"name": "Lab PC 1", "zone": "pc", "ports": []},
     "10.10.1.12": {"name": "Lab PC 2", "zone": "pc", "ports": []},
     "10.10.1.13": {"name": "Staff PC", "zone": "pc", "ports": []},
     "10.10.1.14": {"name": "Library PC", "zone": "pc", "ports": []},
 }
-PORTAL, DATABASE, MAIL, FILES, DNS, MONITOR = list(HOSTS)[:6]
+PORTAL, DATABASE, MAIL, FILES, DNS, MONITOR, DECOY = list(HOSTS)[:7]
 PCS = [ip for ip, h in HOSTS.items() if h["zone"] == "pc"]
 HOME_USERS = ["198.51.100.21", "198.51.100.34", "198.51.100.57", "198.51.100.80"]
 ATTACKER_A, ATTACKER_B, ATTACKER_C = "203.0.113.66", "203.0.113.99", "203.0.113.150"
@@ -109,6 +110,13 @@ class Builder:
                 self.add(t + (r * len(HOSTS) + i) * gap, src, ip, port,
                          OK if port in HOSTS[ip]["ports"] else REJECTED, "host_sweep")
 
+    def patient_probe(self, t, src, port=445, gap=60):
+        """One quiet knock per machine and minute. Every counting rule stays
+        silent, because nothing ever adds up. The decoy needs only one."""
+        for i, ip in enumerate((FILES, PORTAL, MAIL, DATABASE, DECOY, DNS, MONITOR)):
+            self.add(t + i * gap, src, ip, port,
+                     OK if port in HOSTS[ip]["ports"] else REJECTED, "decoy_contact")
+
     def syn_flood(self, t, dst, port, count=900, seconds=18.0):
         """Many forged sources, so blocking one address at a time cannot work."""
         for i in range(count):
@@ -150,6 +158,12 @@ def _flood(b: Builder):
     # away: a known cost of this response, and visible in the evaluation.
     for t in (34, 41):
         b.add(t, "198.51.100.99", PORTAL, 443)
+
+
+def _decoy(b: Builder):
+    b.background(480, rate=0.8)
+    b.health_checks(480)            # the trusted monitor may visit the decoy
+    b.patient_probe(30, ATTACKER_A)
 
 
 def _story(b: Builder):
@@ -202,6 +216,10 @@ SCENARIOS = {
         "Connection flood",
         "Hundreds of forged addresses half-open connections to the portal. Blocking them "
         "one by one is useless, so the service is shielded instead.", 16, 2, _flood),
+    "decoy": Scenario(
+        "Decoy trap",
+        "The attacker knocks once a minute, too slowly for every counting rule. "
+        "One of the servers is a decoy that nobody honest ever visits.", 19, 20, _decoy),
     "full_story": Scenario(
         "Full attack story",
         "Four attackers in sequence: sweep, port scan, password guessing, then a flood.",
@@ -243,25 +261,33 @@ def validate_attack(raw) -> dict:
 
 def generate_attack(attack: dict) -> list[Flow]:
     """The user's attack, hidden in normal campus traffic."""
-    kind, target = attack["kind"], attack["target"]
-    count, gap = attack["count"], attack["gap"]
-    duration = 2 * LAB_LEAD + count * gap
+    duration = 2 * LAB_LEAD + attack["count"] * attack["gap"]
     b = Builder(seed=99)
     b.background(duration, rate=min(2.5, 900 / duration))
+    add_attack(b, attack, LAB_LEAD, ATTACKER_A)
+    return sorted(b.flows, key=lambda f: f.ts)
+
+
+def add_attack(b: Builder, attack: dict, at: float, src: str, shuffle=False):
+    """Turn one validated attack into records that start `at` seconds in."""
+    kind, target = attack["kind"], attack["target"]
+    count, gap = attack["count"], attack["gap"]
     ports = HOSTS[target]["ports"]
     if kind == "port_scan":
         pool = SCAN_PORTS + [p for p in range(8000, 8100) if p not in SCAN_PORTS]
-        b.port_scan(LAB_LEAD, ATTACKER_A, target, ports=pool[:count], gap=gap)
+        b.port_scan(at, src, target, ports=pool[:count], gap=gap)
     elif kind == "repeated_attempts":
         for i in range(count):
-            b.add(LAB_LEAD + i * gap, ATTACKER_A, target, ports[0], AUTH_FAIL, kind)
+            b.add(at + i * gap, src, target, ports[0], AUTH_FAIL, kind)
     elif kind == "host_sweep":
-        for i, ip in enumerate([target] + [ip for ip in HOSTS if ip != target][:count - 1]):
-            b.add(LAB_LEAD + i * gap, ATTACKER_A, ip, 445,
+        others = [ip for ip in HOSTS if ip != target]
+        if shuffle:
+            b.rng.shuffle(others)
+        for i, ip in enumerate([target] + others[:count - 1]):
+            b.add(at + i * gap, src, ip, 445,
                   OK if 445 in HOSTS[ip]["ports"] else REJECTED, kind)
     else:
-        b.syn_flood(LAB_LEAD, target, ports[0], count=count, seconds=count * gap)
-    return sorted(b.flows, key=lambda f: f.ts)
+        b.syn_flood(at, target, ports[0], count=count, seconds=count * gap)
 
 
 def explain_escape(attack: dict, settings: dict) -> str:

@@ -39,8 +39,15 @@ RULES = {
         "meaning": "Someone is trying to exhaust the service so real users cannot connect.",
         "technique": "T1499 Endpoint Denial of Service",
         "advice": "Turn on SYN cookies and ask the internet provider to filter the traffic."},
+    "decoy_contact": {
+        "title": "Decoy touched", "severity": "high", "unit": "contacts with a decoy", "least": 1,
+        "about": "Someone contacts a decoy: a fake server that no honest user has a reason to visit.",
+        "meaning": "The source is exploring the network. One contact is enough, however slowly it moves.",
+        "technique": "T1018 Remote System Discovery",
+        "advice": "Treat the source as hostile and check what else it contacted earlier."},
 }
 LIMITS = {"threshold": (2, 500), "window": (1, 3600), "block": (10, 86400)}
+LISTS = ("trusted", "never_block", "decoys")
 
 
 def validate(raw) -> dict:
@@ -54,8 +61,10 @@ def validate(raw) -> dict:
             raise ValidationError(f"{name} is missing or incomplete")
         clean[name] = {"enabled": rule["enabled"]}
         for key, (low, high) in LIMITS.items():
+            if key == "threshold":
+                low = RULES[name].get("least", low)
             clean[name][key] = clean_int(rule.get(key), low, high, f"{name} {key}")
-    for key in ("trusted", "never_block"):
+    for key in LISTS:
         values = raw.get(key, [])
         if not isinstance(values, list) or len(values) > 50:
             raise ValidationError(f"{key} must be a list of at most 50 addresses")
@@ -73,7 +82,10 @@ class RuleStore:
         self.load_error = None
         if saved_path.exists():
             try:
-                self.current = validate(json.loads(saved_path.read_text("utf-8")))
+                saved = json.loads(saved_path.read_text("utf-8"))
+                if isinstance(saved, dict):     # rules added since the file was saved
+                    saved = {**self.defaults, **saved}
+                self.current = validate(saved)
             except (ValueError, OSError) as err:   # fail safe: use the defaults
                 self.load_error = str(err)
 

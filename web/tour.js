@@ -12,6 +12,8 @@ const ALL = [
     run: a => a.play('port_scan', 'ips', 5) },
   { title: 'A flood from forged addresses', text: 'Hundreds of fake sources attack the student portal. Blocking them one by one is useless, so the service is shielded and only known visitors get in.',
     run: a => a.play('syn_flood', 'ips', 5) },
+  { title: 'A trap for patient attackers', text: 'This attacker knocks once a minute, too slowly for any counter. But one server is a decoy that no honest user ever visits, so a single touch gives the attacker away.',
+    run: a => a.play('decoy', 'ips', 40) },
   { title: 'How good is it, honestly?', text: 'Every traffic set is compared with the truth. One set was built to beat the default rules, so you can see a missed attack and a false alarm.',
     run: a => a.open('evaluation') },
   { title: 'Can someone hide the evidence?', text: 'One line in a copy of the log has just been changed. The check names the exact line. The real log was not touched.',
